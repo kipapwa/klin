@@ -309,3 +309,23 @@ test("agenda: só do dono, vínculo com o registro e lembretes na véspera e pou
     await db.exec("reset role;");
   }
 });
+
+test("exames: só do dono, arquivos na pasta do dono e bucket privado", async () => {
+  const file = (owner, extra = {}) => JSON.stringify([{ path: `${owner}/e1/1-a.pdf`, name: "hemograma.pdf", mime: "application/pdf", size: 1200, ...extra }]);
+  const { rows } = await as(A, `insert into public.exams (kind, title, exam_date, files) values ('lab', 'Hemograma', '2026-12-10', '${file(A)}') returning id`);
+  assert.equal((await as(B, "select * from public.exams")).rows.length, 0, "B não vê");
+  assert.equal((await as(B, `update public.exams set title = 'x' where id = '${rows[0].id}' returning id`)).rows.length, 0, "B não altera");
+  assert.equal((await as(B, `delete from public.exams where id = '${rows[0].id}' returning id`)).rows.length, 0, "B não apaga");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '${file(B)}')`), "arquivo na pasta de outro");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '[]')`), "sem arquivo");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '${file(A, { mime: "text/html" })}')`), "tipo de arquivo");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '${file(A, { size: 30000000 })}')`), "grande demais");
+  await assert.rejects(as(A, `insert into public.exams (kind, title, exam_date, files) values ('festa', 'x', '2026-12-10', '${file(A)}')`), "tipo inválido");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('  ', '2026-12-10', '${file(A)}')`), "título vazio");
+  await assert.rejects(as(B, `insert into public.exams (user_id, title, exam_date, files) values ('${A}', 'x', '2026-12-10', '${file(A)}')`), "B grava em nome de A");
+
+  assert.equal((await db.query("select public from storage.buckets where id = 'exames'")).rows[0].public, false);
+  assert.equal((await as(A, `insert into storage.objects (bucket_id, name) values ('exames', '${A}/e1/1-a.pdf') returning id`)).rows.length, 1);
+  await assert.rejects(as(A, `insert into storage.objects (bucket_id, name) values ('exames', '${B}/e1/1-a.pdf')`), "pasta de outro");
+  assert.equal((await as(B, "select * from storage.objects where bucket_id = 'exames'")).rows.length, 0, "B não vê o arquivo de A");
+});

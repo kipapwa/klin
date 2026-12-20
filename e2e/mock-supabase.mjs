@@ -46,6 +46,26 @@ const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const JWT = `${b64({ alg: "HS256", typ: "JWT" })}.${b64({ sub: USER.id, exp: Math.floor(Date.now() / 1000) + 3600, role: "authenticated" })}.sig`;
 
 const readBody = (req) => new Promise((r) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => r(Buffer.concat(c))); });
+/** Upload do supabase-js: multipart com o arquivo (Blob) ou o corpo puro. Devolve os bytes do arquivo. */
+function fileFromUpload(raw, contentType = "") {
+  const m = /boundary=(.+)$/.exec(contentType);
+  if (!m) return { data: raw, type: contentType };
+  const boundary = Buffer.from(`--${m[1]}`);
+  let start = raw.indexOf(boundary);
+  while (start >= 0) {
+    const next = raw.indexOf(boundary, start + boundary.length);
+    if (next < 0) break;
+    const part = raw.subarray(start + boundary.length + 2, next - 2); // sem \r\n das pontas
+    const sep = part.indexOf("\r\n\r\n");
+    const head = part.subarray(0, sep).toString("latin1");
+    if (/filename=/i.test(head) || /content-type:/i.test(head)) {
+      return { data: Buffer.from(part.subarray(sep + 4)), type: /content-type:\s*([^\r\n]+)/i.exec(head)?.[1] ?? "application/octet-stream" };
+    }
+    start = next;
+  }
+  return { data: raw, type: contentType };
+}
+
 const send = (res, status, data, headers = {}) => {
   res.writeHead(status, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*", ...headers });
   res.end(data === undefined ? "" : typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data));
@@ -331,6 +351,59 @@ export function startSupabase(port) {
       return send(res, 200, { Key: `audio/${key}`, Id: crypto.randomUUID() });
     }
     if (p === "/storage/v1/object/audio" && req.method === "DELETE") return send(res, 200, []);
+    // Exames: arquivos no bucket "exames" (bytes reais do multipart, para conferir no download).
+    if (p.startsWith("/storage/v1/object/sign/exames/")) {
+      if (req.method === "POST") return send(res, 200, { signedURL: `${p.replace("/storage/v1", "")}?token=t` });
+      const f = (state.examFiles ??= {})[decodeURIComponent(p.replace("/storage/v1/object/sign/exames/", ""))];
+      return f ? send(res, 200, f.data, { "Content-Type": f.type }) : send(res, 404, {});
+    }
+    if (p.startsWith("/storage/v1/object/exames/")) {
+      state.examFiles ??= {};
+      const key = decodeURIComponent(p.replace("/storage/v1/object/exames/", ""));
+      if (req.method === "POST") {
+        if (!key.startsWith(`${state.profile.id}/`)) return send(res, 403, { statusCode: "403", error: "Unauthorized", message: "new row violates row-level security policy" });
+        state.examFiles[key] = fileFromUpload(raw, req.headers["content-type"]);
+        return send(res, 200, { Key: `exames/${key}`, Id: crypto.randomUUID() });
+      }
+      if (req.method === "GET") {
+        const f = state.examFiles[key];
+        return f ? send(res, 200, f.data, { "Content-Type": f.type }) : send(res, 404, { statusCode: "404", error: "not_found", message: "Object not found" });
+      }
+    }
+    if (p === "/storage/v1/object/exames" && req.method === "DELETE") {
+      const { prefixes = [] } = JSON.parse(raw);
+      for (const k of prefixes) delete (state.examFiles ??= {})[k];
+      (state.examRemoved ??= []).push(...prefixes);
+      return send(res, 200, prefixes.map((name) => ({ name })));
+    }
+    if (p === "/rest/v1/exams") {
+      state.exams ??= [];
+      const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+      if (req.method === "GET") {
+        const rows = state.exams.filter((e) => !id || e.id === id).sort((a, b) => b.exam_date.localeCompare(a.exam_date));
+        return one ? send(res, 200, rows[0] ?? null) : send(res, 200, rows);
+      }
+      if (req.method === "POST") {
+        const b = JSON.parse(raw);
+        if (!b.files?.length || b.files.some((f) => !f.path.startsWith(`${state.profile.id}/`))) return send(res, 400, { code: "23514", message: "check" });
+        const row = { kind: "lab", place: null, notes: null, created_at: new Date().toISOString(), ...b };
+        state.exams.push(row);
+        state.calls.push("POST exams");
+        return send(res, 201, one ? row : [row]);
+      }
+      if (req.method === "PATCH") {
+        const row = state.exams.find((e) => e.id === id);
+        if (!row) return send(res, 406, { code: "PGRST116" });
+        Object.assign(row, JSON.parse(raw));
+        state.calls.push("PATCH exams");
+        return send(res, 200, one ? row : [row]);
+      }
+      if (req.method === "DELETE") {
+        state.exams = state.exams.filter((e) => e.id !== id);
+        state.calls.push("DELETE exams");
+        return send(res, 204);
+      }
+    }
     if (p === "/functions/v1/processar-registro") {
       const { recordId } = JSON.parse(raw);
       const r = state.records.find((x) => x.id === recordId);

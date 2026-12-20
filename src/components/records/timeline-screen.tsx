@@ -6,6 +6,7 @@ import { getProfile } from "@/lib/profile";
 import { prefetchScreens } from "@/lib/screen-cache";
 import { listReadings } from "@/lib/pressure";
 import { listAppointments } from "@/lib/appointments";
+import { listExams } from "@/lib/exams";
 import { PendingDrafts } from "@/components/offline/pending-drafts";
 import { prepareRecordsReport } from "@/lib/export-report";
 import { ReportPreviewSheet } from "@/components/reports/report-preview";
@@ -30,7 +31,7 @@ export function TimelineScreen() {
 
   // Abas mais usadas já ficam guardadas para abrir na hora na primeira visita.
   useEffect(() => {
-    void prefetchScreens({ perfil: getProfile, remedios: listMedications, pressao: listReadings, agenda: listAppointments });
+    void prefetchScreens({ perfil: getProfile, remedios: listMedications, pressao: listReadings, agenda: listAppointments, exames: listExams });
   }, []);
 
   const onFiltersChange = useCallback((filters: RecordFilters, records: MedicalRecordSummary[]) => {

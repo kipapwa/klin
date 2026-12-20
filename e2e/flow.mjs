@@ -330,21 +330,23 @@ try {
     window.addEventListener("popstate", () => window.__dbg.push(["popstate", location.pathname, performance.now() | 0]), true);
   });
   const transition = async (dir, action) => {
-    const seen = page.waitForSelector(`.tela-transicao.${dir}`, { state: "attached", timeout: 2000 });
+    // Lido no mesmo quadro em que a animação aparece: com a máquina ocupada, ler depois
+    // podia pegar a animação (≈0,3 s) já terminada e reprovar à toa.
+    const seen = page.waitForFunction(
+      (d) => {
+        const stage = document.querySelector(`.tela-transicao.${d}`);
+        if (!stage) return null;
+        return {
+          copies: stage.querySelectorAll(".tela-copia").length,
+          idsInCopies: stage.querySelectorAll("[id]").length,
+          realHidden: document.getElementById("tela")?.style.visibility === "hidden",
+        };
+      },
+      dir,
+      { polling: "raf", timeout: 2000 },
+    );
     await action();
-    try {
-      await seen;
-    } catch (err) {
-      throw err;
-    }
-    const info = await page.evaluate(() => {
-      const stage = document.querySelector(".tela-transicao");
-      return {
-        copies: stage?.querySelectorAll(".tela-copia").length ?? 0,
-        idsInCopies: stage?.querySelectorAll("[id]").length ?? -1,
-        realHidden: document.getElementById("tela")?.style.visibility === "hidden",
-      };
-    });
+    const info = await (await seen).jsonValue();
     if (info.copies !== 2 || info.idsInCopies !== 0 || !info.realHidden) throw new Error(`transição ${dir} errada: ${JSON.stringify(info)}`);
     await page.waitForSelector(".tela-transicao", { state: "detached", timeout: 1500 });
     if ((await page.evaluate(() => document.getElementById("tela")?.style.visibility)) === "hidden") throw new Error("tela ficou escondida");
@@ -976,6 +978,98 @@ try {
   if (state.appointments.some((a) => a.kind === "follow_up")) throw new Error("compromisso não foi apagado");
   await page.locator("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo").waitFor();
   step("agenda: retorno do registro já preenchido e vinculado; apagar volta para a lista");
+
+  // --- Exames: guardar PDF + foto, ver, baixar, editar, buscar e apagar ------
+  const fsx = await import("node:fs");
+  const examPdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n% hemoglobina 14,2 g/dL\n%%EOF\n");
+  const pagePhoto = { name: "pagina-2.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 400 } }) };
+  await page.click("nav >> text=Exames");
+  await page.locator("#tela >> text=Nenhum exame guardado").waitFor();
+  await page.click("a[aria-label='Guardar exame']");
+  await page.locator("#tela h1:has-text('Guardar exame')").waitFor();
+  await page.click("#tela button:has-text('Salvar')");
+  await page.locator("#tela [role=alert] >> text=Anexe o PDF").waitFor();
+  await page.locator("#tela [role=alert] >> text=nome do exame").waitFor();
+  await page.setInputFiles("#exam-files", [
+    { name: "Hemograma_completo.pdf", mimeType: "application/pdf", buffer: examPdfBytes },
+    { name: "receita.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("x") },
+  ]);
+  await page.locator("#tela [role=alert] >> text=\"receita.docx\" ficou de fora").waitFor();
+  if ((await page.inputValue("#exam-title")) !== "Hemograma completo") throw new Error("nome não veio do PDF: " + (await page.inputValue("#exam-title")));
+  await page.setInputFiles("#exam-camera", pagePhoto);
+  if ((await page.locator("#tela [aria-label='Arquivos escolhidos'] > li").count()) !== 2) throw new Error("deveria ter 2 arquivos escolhidos");
+  await page.fill("#exam-date", ymdLocal(new Date(Date.now() + 86_400_000)));
+  await page.click("#tela button:has-text('Salvar')");
+  await page.locator("#tela [role=alert] >> text=não pode ser no futuro").waitFor();
+  await page.fill("#exam-date", ymdLocal(new Date(Date.now() - 3 * 86_400_000)));
+  await page.fill("#exam-place", "Laboratório Central");
+  await page.screenshot({ path: `${shots}/38-exame-novo.png`, fullPage: true });
+  await page.click("#tela button:has-text('Salvar')");
+  await page.waitForURL("**/exames/detalhe/?id=*");
+  await page.locator("#tela h1:has-text('Hemograma completo')").waitFor();
+  const exam = state.exams?.[0];
+  if (!exam || exam.kind !== "lab" || exam.place !== "Laboratório Central" || exam.files.length !== 2) throw new Error("exame salvo errado: " + JSON.stringify(exam));
+  if (!exam.files.every((f) => f.path.startsWith(`${state.profile.id}/${exam.id}/`))) throw new Error("arquivo fora da pasta do dono/exame");
+  const [examPdf, examPhoto] = exam.files;
+  if (examPdf.name !== "Hemograma_completo.pdf" || examPdf.mime !== "application/pdf" || !state.examFiles[examPdf.path]?.data.equals(examPdfBytes)) throw new Error("PDF enviado errado");
+  if (!examPhoto.mime.startsWith("image/") || !state.examFiles[examPhoto.path]) throw new Error("foto não enviada");
+  await page.waitForFunction(() => {
+    const img = document.querySelector("#tela img[alt='pagina-2.png']");
+    return img && img.complete && img.naturalWidth > 0;
+  });
+  const examPdfDownload = page.waitForEvent("download");
+  await page.click("#tela button[aria-label='Baixar Hemograma_completo.pdf']");
+  const dl = await examPdfDownload;
+  if (dl.suggestedFilename() !== "Hemograma_completo.pdf" || !fsx.readFileSync(await dl.path()).equals(examPdfBytes)) throw new Error("download do PDF errado");
+  const examPopup = page.waitForEvent("popup");
+  await page.click("#tela button[aria-label='Abrir Hemograma_completo.pdf']");
+  const examPdfTab = await examPopup;
+  await examPdfTab.waitForURL("**/object/sign/exames/**");
+  await examPdfTab.close();
+  await page.screenshot({ path: `${shots}/39-exame-detalhe.png`, fullPage: true });
+
+  await page.click("#tela a[aria-label='Editar exame']");
+  await page.waitForFunction(() => document.querySelector("#exam-title")?.value === "Hemograma completo");
+  await page.click("#tela button[aria-label='Tirar pagina-2.png']");
+  await page.click("#tela button[role=radio]:has-text('Imagem')");
+  await page.click("#tela button:has-text('Salvar')");
+  await page.waitForURL("**/exames/detalhe/?id=*");
+  await page.locator("#tela h2:has-text('Arquivo')").waitFor();
+  if (state.exams[0].files.length !== 1 || state.exams[0].kind !== "imaging") throw new Error("edição do exame não salvou: " + JSON.stringify(state.exams[0]));
+  if (!state.examRemoved?.includes(examPhoto.path) || state.examFiles[examPhoto.path]) throw new Error("arquivo tirado não foi apagado do Storage");
+
+  await page.click("nav >> text=Exames");
+  await page.locator(`#tela [aria-label='Exames de ${new Date(Date.now() - 3 * 86_400_000).getFullYear()}'] >> text=Hemograma completo`).waitFor();
+  await page.fill("#exam-search", "laboratorio central");
+  await page.locator("#tela >> text=Hemograma completo").waitFor();
+  await page.fill("#exam-search", "tomografia");
+  await page.locator("#tela >> text=Nenhum exame encontrado").waitFor();
+  await page.fill("#exam-search", "");
+  await page.click("#tela [aria-label='Tipo de exame'] >> text=Laboratório");
+  await page.locator("#tela >> text=Nenhum exame encontrado").waitFor();
+  await page.click("#tela [aria-label='Tipo de exame'] >> text=Todos");
+  await page.screenshot({ path: `${shots}/40-exames.png` });
+  step("exames: PDF + foto enviados (bytes conferidos), recusa .docx e data futura, foto na tela, baixar, abrir, editar e buscar");
+
+  // Exame da Agenda que já passou: "Guardar o resultado" abre o formulário preenchido.
+  const pastExam = { id: crypto.randomUUID(), kind: "exam", title: "Raio-X do tórax", scheduled_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), location: "Clínica Sol", notes: null, questions: null, record_id: null, remind: false };
+  state.appointments.push(pastExam);
+  await page.goto(`${BASE}/agenda/detalhe/?id=${pastExam.id}`);
+  await page.click("#tela a:has-text('Guardar o resultado')");
+  await page.locator("#tela h1:has-text('Guardar exame')").waitFor();
+  await page.waitForFunction(() => document.querySelector("#exam-title")?.value === "Raio-X do tórax");
+  if ((await page.inputValue("#exam-date")) !== ymdLocal(new Date(pastExam.scheduled_at)) || (await page.inputValue("#exam-place")) !== "Clínica Sol") {
+    throw new Error("formulário não veio da Agenda");
+  }
+  state.appointments = state.appointments.filter((a) => a.id !== pastExam.id);
+
+  await page.goto(`${BASE}/exames/detalhe/?id=${exam.id}`);
+  await page.click("#tela button:has-text('Apagar exame')");
+  await answerConfirm("Apagar");
+  await page.waitForURL("**/exames/");
+  await page.locator("#tela >> text=Nenhum exame guardado").waitFor();
+  if (state.exams.length || !state.examRemoved.includes(examPdf.path)) throw new Error("exame ou arquivo não foi apagado");
+  step("exames: 'Guardar o resultado' a partir da Agenda; apagar leva os arquivos junto");
   await page.goto(`${BASE}/ajustes/`); // o bloqueio, a seguir, começa nos Ajustes
 
   // --- Bloqueio por PIN e biometria ------------------------------------------
@@ -1063,11 +1157,13 @@ try {
   await page.waitForSelector("#tela [aria-label='Medições de pressão'] >> text=150/95", fast);
   await page.click("nav >> text=Agenda");
   await page.waitForSelector("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo", fast);
+  await page.click("nav >> text=Exames");
+  await page.waitForSelector("#tela >> text=Nenhum exame guardado", fast);
   await page.click("nav >> text=Ajustes");
   await page.locator("#tela nav[aria-label='Notificações'] >> text=Com o nome").waitFor(fast);
   await page.waitForSelector("header button[aria-label^='Lembretes']", fast);
   await page.unroute("**/rest/v1/**");
-  step(`telas instantâneas: 8 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
+  step(`telas instantâneas: 9 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
 
   await page.click("text=Sair da conta");
   await page.locator("dialog[role=alertdialog][open] >> text=Sair da conta?").waitFor();

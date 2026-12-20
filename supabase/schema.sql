@@ -768,6 +768,64 @@ revoke execute on function public.claim_due_appointments() from public, anon, au
 grant execute on function public.claim_due_appointments() to service_role;
 
 -- ---------------------------------------------------------------------
+-- 6f. exams — resultados de exames guardados (aba Exames)
+-- Os arquivos (PDF ou fotos das páginas) ficam no bucket privado "exames",
+-- em "<user_id>/<exam_id>/<arquivo>"; aqui fica a lista deles. Quem lê os
+-- arquivos é o Storage, com as políticas da seção 8 (só a própria pasta).
+-- ---------------------------------------------------------------------
+create or replace function public.exam_files_ok(p_files jsonb, p_owner uuid)
+returns boolean
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  f jsonb;
+begin
+  if jsonb_typeof(p_files) <> 'array' or jsonb_array_length(p_files) not between 1 and 20 then
+    return false;
+  end if;
+  for f in select * from jsonb_array_elements(p_files) loop
+    if jsonb_typeof(f) <> 'object'
+       or jsonb_typeof(f -> 'path') <> 'string'
+       or split_part(f ->> 'path', '/', 1) <> p_owner::text
+       or char_length(f ->> 'path') > 300
+       or coalesce(f ->> 'mime', '') not in ('application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif')
+       or jsonb_typeof(f -> 'size') <> 'number'
+       or (f ->> 'size')::numeric not between 1 and 20971520
+       or char_length(coalesce(f ->> 'name', '')) not between 1 and 200
+    then
+      return false;
+    end if;
+  end loop;
+  return true;
+end;
+$$;
+
+create table if not exists public.exams (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind        text not null default 'lab' check (kind in ('lab', 'imaging', 'heart', 'other')),
+  title       text not null check (char_length(btrim(title)) between 1 and 120),
+  exam_date   date not null check (exam_date between date '1900-01-01' and date '2100-12-31'),
+  place       text check (char_length(place) <= 200),
+  notes       text check (char_length(notes) <= 2000),
+  -- [{ "path": "<user_id>/<exam_id>/1-xxxx.pdf", "name": "hemograma.pdf", "mime": "application/pdf", "size": 123 }]
+  files       jsonb not null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+
+  constraint exams_files_chk check (public.exam_files_ok(files, user_id))
+);
+
+create index if not exists exams_user_date_idx on public.exams (user_id, exam_date desc);
+
+drop trigger if exists exams_set_updated_at on public.exams;
+create trigger exams_set_updated_at
+  before update on public.exams
+  for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------
 -- 7. Row Level Security
 -- ---------------------------------------------------------------------
 alter table public.profiles            enable row level security;
@@ -779,11 +837,12 @@ alter table public.ai_saved_questions  enable row level security;
 alter table public.ai_analyses         enable row level security;
 alter table public.bp_readings         enable row level security;
 alter table public.appointments        enable row level security;
+alter table public.exams               enable row level security;
 
 -- Nada para visitantes não autenticados.
 revoke all on public.profiles, public.medical_records, public.medications,
               public.medication_logs, public.push_subscriptions,
-              public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments from anon;
+              public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments, public.exams from anon;
 
 -- Permissões explícitas para usuários logados. Projetos novos do Supabase podem
 -- não expor automaticamente as tabelas criadas por SQL; sem estes GRANTs o
@@ -792,12 +851,12 @@ revoke all on public.profiles, public.medical_records, public.medications,
 grant usage on schema public to authenticated, service_role;
 grant select, insert, update, delete
   on public.medical_records, public.medications, public.medication_logs, public.push_subscriptions,
-     public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments
+     public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments, public.exams
   to authenticated;
 grant select, insert, update on public.profiles to authenticated;
 grant all on public.profiles, public.medical_records, public.medications,
              public.medication_logs, public.push_subscriptions, public.ai_usage,
-             public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments
+             public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments, public.exams
   to service_role;
 
 -- profiles: o próprio usuário lê e edita (criação é pelo trigger).
@@ -823,7 +882,7 @@ declare
   t text;
 begin
   foreach t in array array['medical_records', 'medications', 'medication_logs', 'push_subscriptions',
-                         'ai_saved_questions', 'ai_analyses', 'bp_readings', 'appointments']
+                         'ai_saved_questions', 'ai_analyses', 'bp_readings', 'appointments', 'exams']
   loop
     execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
     execute format(
@@ -878,3 +937,34 @@ drop policy if exists audio_delete_own on storage.objects;
 create policy audio_delete_own on storage.objects
   for delete to authenticated
   using (bucket_id = 'audio' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ---------------------------------------------------------------------
+-- 8b. Storage — bucket privado dos exames (PDF e fotos das páginas)
+-- Caminho obrigatório: "<user_id>/<exam_id>/<arquivo>". Sem UPDATE: cada
+-- arquivo recebe um nome novo; trocar = enviar outro e apagar o antigo.
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'exames', 'exames', false,
+  20971520, -- 20 MB por arquivo
+  array['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+)
+on conflict (id) do update
+  set public = false,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists exames_select_own on storage.objects;
+create policy exames_select_own on storage.objects
+  for select to authenticated
+  using (bucket_id = 'exames' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+drop policy if exists exames_insert_own on storage.objects;
+create policy exames_insert_own on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'exames' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+drop policy if exists exames_delete_own on storage.objects;
+create policy exames_delete_own on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'exames' and (storage.foldername(name))[1] = (select auth.uid())::text);

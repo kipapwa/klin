@@ -2,7 +2,7 @@
 
 import { GuardedLink as Link } from "@/components/ui/guarded-link";
 import { usePathname } from "next/navigation";
-import { CalendarIcon, HeartPulseIcon, PillIcon, SettingsIcon, TimelineIcon } from "@/components/ui/icons";
+import { CalendarIcon, FileIcon, HeartPulseIcon, PillIcon, SettingsIcon, TimelineIcon } from "@/components/ui/icons";
 
 const TABS = [
   {
@@ -13,6 +13,7 @@ const TABS = [
   },
   { href: "/medicamentos/", label: "Remédios", Icon: PillIcon, match: (p: string) => p.startsWith("/medicamentos") },
   { href: "/pressao/", label: "Pressão", Icon: HeartPulseIcon, match: (p: string) => p.startsWith("/pressao") },
+  { href: "/exames/", label: "Exames", Icon: FileIcon, match: (p: string) => p.startsWith("/exames") },
   { href: "/agenda/", label: "Agenda", Icon: CalendarIcon, match: (p: string) => p.startsWith("/agenda") },
   { href: "/ajustes/", label: "Ajustes", Icon: SettingsIcon, match: (p: string) => p.startsWith("/ajustes") },
 ];
@@ -26,7 +27,7 @@ export function BottomNav() {
       aria-label="Navegação principal"
       className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200/80 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-950/95"
     >
-      <ul className="mx-auto flex max-w-2xl px-2">
+      <ul className="mx-auto flex max-w-2xl px-1">
         {TABS.map(({ href, label, Icon, match }) => {
           const active = match(pathname);
           return (
@@ -34,10 +35,10 @@ export function BottomNav() {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className="group flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium"
+                className="group flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium"
               >
                 <span
-                  className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors ${active ? "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100" : "text-zinc-500 group-hover:bg-zinc-100 dark:group-hover:bg-zinc-900"}`}
+                  className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors ${active ? "bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100" : "text-zinc-500 group-hover:bg-zinc-100 dark:group-hover:bg-zinc-900"}`}
                 >
                   <Icon size={22} />
                 </span>

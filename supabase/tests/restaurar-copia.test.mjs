@@ -15,7 +15,7 @@ const A = "11111111-1111-1111-1111-111111111111";
 const B = "22222222-2222-2222-2222-222222222222";
 const REC = "30000000-0000-0000-0000-000000000001";
 const MED = "40000000-0000-0000-0000-000000000001";
-const TABELAS = ["profiles", "medical_records", "medications", "medication_logs", "ai_saved_questions", "ai_analyses", "bp_readings", "appointments"];
+const TABELAS = ["profiles", "medical_records", "medications", "medication_logs", "ai_saved_questions", "ai_analyses", "bp_readings", "appointments", "exams"];
 
 let db;
 const q = async (sql) => (await db.query(sql)).rows;

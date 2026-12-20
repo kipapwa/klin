@@ -17,7 +17,8 @@ if (!URL_SB || !CHAVE) {
 // [tabela, coluna para ordenar (a chave primária)]. Todas as tabelas de "public" com dados que não
 // se refazem sozinhos. Ficam de fora: push_subscriptions (o aparelho se inscreve de novo ao ativar as
 // notificações) e ai_usage (só a contagem da cota diária de IA, que zera em 24 h).
-// Os áudios do Storage também não entram (podem passar de 7 MB cada); a nota escrita pela IA entra.
+// Os arquivos do Storage também não entram (áudios de até 7 MB, PDFs e fotos de exames de até 20 MB);
+// a nota escrita pela IA e a lista de arquivos de cada exame (nome, tamanho) entram.
 const TABELAS = [
   ['profiles', 'id'],
   ['medical_records', 'id'],
@@ -27,6 +28,7 @@ const TABELAS = [
   ['ai_analyses', 'id'],
   ['bp_readings', 'id'],
   ['appointments', 'id'],
+  ['exams', 'id'],
 ];
 const POR_VEZ = 1000;
 

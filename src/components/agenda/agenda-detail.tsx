@@ -103,6 +103,14 @@ export function AgendaDetail() {
             Ver o registro de origem
           </Link>
         ) : null}
+        {a.kind === "exam" && Date.parse(a.scheduled_at) <= now ? (
+          <Link
+            href={`/exames/editar/?compromisso=${a.id}`}
+            className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-800"
+          >
+            <span aria-hidden>📎</span> Guardar o resultado
+          </Link>
+        ) : null}
       </section>
 
       <Questions key={a.id} a={a} onSaved={update} />
