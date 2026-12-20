@@ -34,7 +34,7 @@ export function AppShell({ title, back, action, children }: { title?: string; ba
             <NotificationBell />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(11rem+env(safe-area-inset-bottom))] pt-4">{children}</main>
+        <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">{children}</main>
         <BottomNav />
       </LockGate>
     </RequireAuth>

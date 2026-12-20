@@ -794,6 +794,16 @@ try {
   ];
   await page.click("nav >> text=Pressão");
   await page.locator("#tela >> text=Nova medição").waitFor();
+  // Botão do meio do menu: na Pressão, leva ao campo da máxima.
+  await page.click("#tela nav button[aria-label='Nova medição']");
+  await page.waitForFunction(() => document.activeElement?.id === "bp-sys", null, { timeout: 2000 });
+  {
+    const nav = await page.locator("#tela nav ul").boundingBox();
+    const mid = await page.locator("#tela nav button[aria-label='Nova medição']").boundingBox();
+    const off = Math.abs(mid.x + mid.width / 2 - (nav.x + nav.width / 2));
+    if (off > 4) throw new Error(`botão do menu fora do meio (${off.toFixed(1)} px)`);
+  }
+  step("menu: botão de adicionar/gravar no meio; na Pressão leva à nova medição");
   await page.fill("#bp-sys", "12");
   await page.fill("#bp-dia", "8");
   await page.click("#tela button:has-text('Salvar medição')");
