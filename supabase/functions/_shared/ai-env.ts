@@ -10,6 +10,7 @@ export function aiConfigFromEnv(env: (name: string) => string | undefined): AiCo
     groqTranscriptionModel: env("GROQ_TRANSCRIPTION_MODEL") ?? "whisper-large-v3",
     // llama-3.3-70b-versatile passou a ser plano Enterprise no Groq; gpt-oss-120b é de produção.
     groqChatModel: env("GROQ_CHAT_MODEL") ?? "openai/gpt-oss-120b",
+    groqVisionModel: env("GROQ_VISION_MODEL") ?? "qwen/qwen3.8-27b",
     timeoutMs: Number.isFinite(timeout) && timeout >= 5000 ? timeout : 45000,
   };
 }

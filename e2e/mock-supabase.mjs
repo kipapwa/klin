@@ -290,6 +290,12 @@ export function startSupabase(port) {
         provider: "gemini",
       });
     }
+    if (p === "/functions/v1/ler-pressao" && req.method === "POST") {
+      // Foto do aparelho de pressão: a resposta vem de state.bpPhotoReply (o teste escolhe).
+      const b = JSON.parse(raw);
+      (state.bpPhotos ??= []).push({ mime: b.mime, size: b.image?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(b.image ?? "") });
+      return send(res, 200, { reading: state.bpPhotoReply ?? null, provider: "gemini" });
+    }
     if (p === "/functions/v1/testar-notificacao") {
       return state.subs.length
         ? send(res, 200, { sent: state.subs.length, removed: 0 })

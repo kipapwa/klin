@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { AskAiButton } from "@/components/ai/ask-ai";
 import { ReportPreviewSheet } from "@/components/reports/report-preview";
 import { useConfirm } from "@/components/ui/confirm";
@@ -9,6 +9,7 @@ import { TimeField } from "@/components/ui/time-field";
 import { useNow } from "@/hooks/use-now";
 import { useScreen } from "@/hooks/use-screen";
 import { bpText, classify, inPeriod, parseReading, PRESSURE_PERIODS, summarize, type BpLevel, type BpReading } from "@/lib/blood-pressure";
+import { BpPhotoError, readBpFromPhoto } from "@/lib/bp-photo";
 import { preparePressureReport } from "@/lib/export-report";
 import { addReading, deleteReading, listReadings } from "@/lib/pressure";
 import { fromLocalInputs, toLocalInputs } from "@/lib/record-edit";
@@ -188,6 +189,35 @@ function NewReading({ onSaved }: { onSaved: (r: BpReading) => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; level: BpLevel } | null>(null);
+  // Foto do visor: miniatura (só no aparelho) + estado da leitura pela IA.
+  const [photo, setPhoto] = useState<{ url: string; state: "reading" | "read" | "failed"; message?: string } | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoUrl = useRef<string | null>(null);
+  const showPhoto = (next: typeof photo) => {
+    if (photoUrl.current && photoUrl.current !== next?.url) URL.revokeObjectURL(photoUrl.current);
+    photoUrl.current = next?.url ?? null;
+    setPhoto(next);
+  };
+  useEffect(() => () => {
+    if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
+  }, []);
+
+  async function onPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // a mesma foto pode ser escolhida de novo
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setResult(null);
+    setError(null);
+    showPhoto({ url, state: "reading" });
+    try {
+      const r = await readBpFromPhoto(file);
+      setFields((f) => ({ ...f, systolic: String(r.systolic), diastolic: String(r.diastolic), pulse: r.pulse === null ? "" : String(r.pulse) }));
+      showPhoto({ url, state: "read" });
+    } catch (err) {
+      showPhoto({ url, state: "failed", message: err instanceof BpPhotoError ? err.message : "Não foi possível ler a foto. Digite os números." });
+    }
+  }
 
   const set = (k: keyof typeof fields) => (e: { target: { value: string } }) => {
     setResult(null);
@@ -213,6 +243,7 @@ function NewReading({ onSaved }: { onSaved: (r: BpReading) => void }) {
       setResult({ text: bpText(saved), level: classify(saved.systolic, saved.diastolic) });
       setFields({ systolic: "", diastolic: "", pulse: "", note: "" });
       setWhen(null);
+      showPhoto(null);
     } catch (err) {
       setError(messageOf(err, "Não foi possível salvar a medição."));
     } finally {
@@ -225,7 +256,43 @@ function NewReading({ onSaved }: { onSaved: (r: BpReading) => void }) {
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/40">
-      <h2 className="font-semibold">Nova medição</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">Nova medição</h2>
+        <button
+          type="button"
+          disabled={photo?.state === "reading"}
+          onClick={() => photoInput.current?.click()}
+          className="shrink-0 rounded-xl border border-teal-600 bg-white px-3 py-2 text-sm font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-60 dark:bg-zinc-950 dark:text-teal-200 dark:hover:bg-teal-950"
+        >
+          <span aria-hidden>📷</span> Ler da foto
+        </button>
+        <input ref={photoInput} id="bp-photo" type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e)} />
+      </div>
+      {photo ? (
+        <div className="flex items-center gap-3 rounded-xl bg-white p-2 dark:bg-zinc-950">
+          {/* eslint-disable-next-line @next/next/no-img-element -- foto local (blob:), só para conferir */}
+          <img src={photo.url} alt="Foto do aparelho" className="h-16 w-16 shrink-0 rounded-lg object-cover" />
+          {photo.state === "reading" ? (
+            <p role="status" className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-300">
+              <span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />
+              Lendo os números da foto…
+            </p>
+          ) : photo.state === "read" ? (
+            <p role="status" className="text-sm text-zinc-700 dark:text-zinc-200">
+              <span className="font-semibold">Números lidos da foto.</span> Confira com o visor e corrija se precisar antes de salvar.
+            </p>
+          ) : (
+            <p role="alert" className="text-sm text-red-800 dark:text-red-200">
+              {photo.message}
+            </p>
+          )}
+          {photo.state !== "reading" ? (
+            <button type="button" aria-label="Tirar a foto" onClick={() => showPhoto(null)} className="ml-auto shrink-0 rounded-lg px-2 py-1 text-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+              ×
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="grid grid-cols-3 gap-2">
         <label className="flex flex-col gap-1 text-center text-xs font-medium text-zinc-600 dark:text-zinc-300">
           Máxima

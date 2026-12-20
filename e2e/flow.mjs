@@ -828,6 +828,35 @@ try {
   if (state.bp.some((r) => r.systolic === 185)) throw new Error("medição não foi apagada");
   step("pressão: lançamento rápido, validação, média do período, gráfico com toque, alerta de muito alta e apagar");
 
+  // Foto do aparelho: a IA lê os números, que só preenchem os campos (a pessoa confere e salva).
+  const visor = { name: "visor.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 240 } }) };
+  const bpBefore = state.bp.length;
+  state.bpPhotoReply = null; // foto ilegível
+  await page.setInputFiles("#bp-photo", visor);
+  await page.locator("#tela [role=alert] >> text=Não deu para ler os números").waitFor();
+  if ((await page.inputValue("#bp-sys")) !== "") throw new Error("foto ilegível não deveria preencher nada");
+  state.bpPhotoReply = { systolic: 132, diastolic: 84, pulse: 66 };
+  await page.setInputFiles("#bp-photo", visor);
+  await page.locator("#tela [role=status] >> text=Números lidos da foto").waitFor();
+  const filled = [await page.inputValue("#bp-sys"), await page.inputValue("#bp-dia"), await page.inputValue("#bp-pulse")].join("/");
+  if (filled !== "132/84/66") throw new Error("campos não vieram da foto: " + filled);
+  const sentPhoto = state.bpPhotos.at(-1);
+  if (state.bpPhotos.length !== 2 || sentPhoto.mime !== "image/jpeg" || !sentPhoto.base64 || sentPhoto.size < 500) {
+    throw new Error("foto enviada errada: " + JSON.stringify(state.bpPhotos));
+  }
+  if (state.bp.length !== bpBefore) throw new Error("a leitura da foto não pode salvar sozinha");
+  await page.locator("#tela img[alt='Foto do aparelho']").waitFor();
+  await page.locator("#tela form:has(#bp-photo)").screenshot({ path: `${shots}/34b-pressao-foto.png` });
+  await page.fill("#bp-pulse", "68"); // corrigiu um número antes de salvar
+  await page.click("#tela button:has-text('Salvar medição')");
+  await page.locator("#tela [role=status] >> text=Medição 132/84 salva").waitFor();
+  await page.locator("#tela img[alt='Foto do aparelho']").waitFor({ state: "detached" });
+  if (state.bp.find((r) => r.systolic === 132)?.pulse !== 68) throw new Error("medição da foto salva errada");
+  await page.click("#tela button[aria-label='Apagar medição 132/84']");
+  await answerConfirm("Apagar");
+  await page.locator("#tela button[aria-label='Apagar medição 132/84']").waitFor({ state: "detached" });
+  step("pressão pela foto: ilegível avisa; legível preenche os campos sem salvar; a pessoa corrige e salva");
+
   await page.click("#tela button:has-text('Relatório PDF')");
   const bpReport = page.locator("dialog[aria-label='Relatório de pressão']");
   await bpReport.locator("text=Relatório de pressão arterial").waitFor();

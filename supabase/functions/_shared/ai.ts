@@ -26,6 +26,8 @@ export interface AiConfig {
   groqApiKey?: string;
   groqTranscriptionModel: string;
   groqChatModel: string;
+  /** Modelo do Groq que enxerga imagens (leitura da foto do aparelho de pressão). */
+  groqVisionModel?: string;
   timeoutMs: number;
 }
 
@@ -116,7 +118,7 @@ const EXTENSIONS: Record<string, string> = {
   "audio/wav": "wav",
 };
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -125,7 +127,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-async function postJson(
+export async function postJson(
   provider: Provider,
   url: string,
   init: RequestInit,
@@ -155,7 +157,7 @@ async function postJson(
 }
 
 /** Gemini 3+ aceita thinkingLevel; o 2.5 usa outro formato e recusaria o pedido. */
-function supportsThinkingLevel(model: string): boolean {
+export function supportsThinkingLevel(model: string): boolean {
   const m = /^gemini-(\d+)/.exec(model);
   return m ? Number(m[1]) >= 3 : false;
 }
@@ -408,7 +410,7 @@ export async function answerText(
   });
 }
 
-async function runChain<T>(cfg: AiConfig, log: Logger, calls: Record<Provider, () => Promise<T>>): Promise<T> {
+export async function runChain<T>(cfg: AiConfig, log: Logger, calls: Record<Provider, () => Promise<T>>): Promise<T> {
   const chain: Array<[Provider, () => Promise<T>]> = [];
   if (cfg.geminiApiKey) chain.push(["gemini", calls.gemini]);
   if (cfg.groqApiKey) chain.push(["groq", calls.groq]);
