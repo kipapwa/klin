@@ -296,7 +296,7 @@ try {
 
   // --- Linha do tempo: filtros e busca -------------------------------------
   await page.click("nav >> text=Registros");
-  await page.waitForSelector("text=novembro de 2026");
+  await page.waitForSelector(`text=${new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date())}`);
   await page.click("button[aria-label='Filtros']");
   const filterSheet = page.locator("dialog[aria-label='Filtrar registros']");
   await filterSheet.locator("[aria-label='Filtrar por categoria'] >> text=Exames").click();
@@ -844,6 +844,109 @@ try {
   }
   await askBp.locator("[aria-label='Fechar']").click();
   step("pressão: relatório na tela e pergunta à IA com as medições do período");
+
+  // --- Agenda: criar, perguntas da IA, calendário, editar, retorno e apagar --
+  await page.click("nav >> text=Agenda");
+  await page.locator("#tela >> text=Nenhuma consulta ou exame marcado").waitFor();
+  await page.click("a[aria-label='Novo compromisso']");
+  await page.locator("#tela h1:has-text('Novo compromisso')").waitFor();
+  await page.click("#tela button[role=radio]:has-text('Exame')");
+  await page.click("#tela button:has-text('Salvar')");
+  await page.locator("#tela [role=alert] >> text=Escreva com quem é").waitFor();
+  const inTwoDays = new Date(Date.now() + 2 * 86_400_000);
+  const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  await page.fill("#appt-title", "Exame de sangue");
+  await page.fill("#appt-date", ymdLocal(inTwoDays));
+  await page.fill("#appt-location", "Laboratório Central");
+  await page.fill("#appt-notes", "Jejum de 8 horas");
+  await page.click("#tela button:has-text('Salvar')");
+  await page.waitForURL("**/agenda/detalhe/?id=*");
+  await page.locator("#tela h1:has-text('Exame de sangue')").waitFor();
+  const appt = state.appointments?.[0];
+  if (!appt || appt.kind !== "exam" || appt.location !== "Laboratório Central" || appt.notes !== "Jejum de 8 horas" || !appt.remind) {
+    throw new Error("compromisso salvo errado: " + JSON.stringify(appt));
+  }
+  if (new Date(appt.scheduled_at).getHours() !== 9) throw new Error("horário padrão deveria ser 09:00");
+  await page.locator("#tela >> text=Na véspera e 2 horas antes").waitFor();
+
+  await page.click("#tela button:has-text('Montar com a IA')");
+  await page.locator("#tela [role=status] >> text=Perguntas salvas").waitFor();
+  if (!(await page.inputValue("#appt-questions")).includes("Você registrou as doses em dia")) throw new Error("perguntas da IA não apareceram");
+  const askAppt = state.analyses.at(-1);
+  if (askAppt.scope !== "appointment" || !askAppt.question.includes("este exame") || !askAppt.context.startsWith("== Compromisso") || !askAppt.context.includes("Jejum de 8 horas") || !askAppt.context.includes("Relatório de remédios")) {
+    throw new Error("pedido de perguntas errado: " + JSON.stringify({ ...askAppt, context: askAppt.context.slice(0, 300) }));
+  }
+  if (!state.appointments[0].questions?.includes("Você registrou as doses em dia")) throw new Error("perguntas não foram salvas no compromisso");
+  await page.fill("#appt-questions", "- Preciso suspender algum remédio antes?");
+  await page.click("#tela button:has-text('Salvar perguntas')");
+  await page.locator("#tela [role=status] >> text=Perguntas salvas").waitFor();
+  if (state.appointments[0].questions !== "- Preciso suspender algum remédio antes?") throw new Error("edição das perguntas não salvou");
+
+  const icsDownload = page.waitForEvent("download");
+  await page.click("#tela button:has-text('Adicionar ao calendário')");
+  const icsText = (await import("node:fs")).readFileSync(await (await icsDownload).path(), "utf8");
+  if (!/DTSTART:\d{8}T\d{6}Z/.test(icsText) || !icsText.includes("SUMMARY:Exame") || icsText.includes("sangue")) throw new Error("ics da agenda errado:\n" + icsText);
+  await page.screenshot({ path: `${shots}/35-agenda-detalhe.png`, fullPage: true });
+
+  await page.click("#tela a[aria-label='Editar compromisso']");
+  await page.waitForFunction(() => document.querySelector("#appt-title")?.value === "Exame de sangue");
+  await page.fill("#appt-title", "Exame de sangue completo");
+  await page.click("#tela button:has-text('Salvar')");
+  await page.locator("#tela h1:has-text('Exame de sangue completo')").waitFor();
+  await page.click("nav >> text=Agenda");
+  await page.locator("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo").waitFor();
+  await page.locator("#tela [aria-label='Próximos compromissos'] >> text=em 2 dias").waitFor();
+  await page.screenshot({ path: `${shots}/36-agenda.png` });
+  step("agenda: criar (validação), perguntas pela IA e editadas, calendário com horário, editar e lista");
+
+  // Calendário do mês: ponto no dia, compromissos do dia, trocar de mês e marcar num dia.
+  const dayButton = (d) => page.locator(`#tela button[data-day='${ymdLocal(d)}']`);
+  const openDay = async (d) => {
+    if (!(await dayButton(d).count())) await page.click("#tela button[aria-label='Próximo mês']");
+    await dayButton(d).click();
+  };
+  await page.locator(`#tela button[data-day='${ymdLocal(new Date())}'][aria-pressed=true]`).waitFor();
+  await openDay(inTwoDays);
+  if (!(await dayButton(inTwoDays).getAttribute("aria-label")).endsWith("1 compromisso")) throw new Error("dia do exame sem o compromisso no calendário");
+  await page.locator("#tela [aria-label='Compromissos do dia escolhido'] >> text=Exame de sangue completo").waitFor();
+  await page.screenshot({ path: `${shots}/37-agenda-calendario.png`, fullPage: true });
+  const monthBefore = await page.textContent("#agenda-mes");
+  await page.click("#tela button[aria-label='Próximo mês']");
+  if ((await page.textContent("#agenda-mes")) === monthBefore) throw new Error("calendário não trocou de mês");
+  await page.click("#tela button:has-text('Voltar para hoje')");
+  if ((await page.textContent("#agenda-mes")) !== new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date())) {
+    throw new Error("'Voltar para hoje' não voltou ao mês atual");
+  }
+  const emptyDay = new Date(Date.now() + 5 * 86_400_000);
+  await openDay(emptyDay);
+  await page.locator("#tela >> text=Nada marcado neste dia.").waitFor();
+  await page.click("#tela a:has-text('+ Marcar neste dia')");
+  await page.locator("#tela h1:has-text('Novo compromisso')").waitFor();
+  if ((await page.inputValue("#appt-date")) !== ymdLocal(emptyDay)) throw new Error("'Marcar neste dia' não trouxe o dia escolhido");
+  await page.click("nav >> text=Agenda");
+  await page.locator("#tela [aria-label='Calendário']").waitFor();
+  step("agenda: calendário do mês com o compromisso no dia, troca de mês e 'Marcar neste dia'");
+
+  // Retorno detectado pela IA num registro: "Agendar retorno" já vem preenchido.
+  const withFollowUp = state.records.find((r) => r.follow_up_date);
+  await page.goto(`${BASE}/registro/?id=${withFollowUp.id}`);
+  await page.click("#tela a:has-text('Agendar retorno')");
+  await page.locator("#tela h1:has-text('Agendar retorno')").waitFor();
+  if ((await page.inputValue("#appt-date")) !== withFollowUp.follow_up_date) throw new Error("retorno não veio com a data do registro");
+  if ((await page.getAttribute("#tela button[role=radio][aria-checked=true]", "role")) !== "radio" || !(await page.locator("#tela button[role=radio][aria-checked=true]:has-text('Retorno')").count())) {
+    throw new Error("tipo deveria ser Retorno");
+  }
+  await page.click("#tela button:has-text('Salvar')");
+  await page.waitForURL("**/agenda/detalhe/?id=*");
+  await page.locator("#tela >> text=Ver o registro de origem").waitFor();
+  const ret = state.appointments.find((a) => a.kind === "follow_up");
+  if (ret?.record_id !== withFollowUp.id) throw new Error("retorno sem vínculo com o registro");
+  await page.click("#tela button:has-text('Apagar')");
+  await answerConfirm("Apagar");
+  await page.waitForURL("**/agenda/");
+  if (state.appointments.some((a) => a.kind === "follow_up")) throw new Error("compromisso não foi apagado");
+  await page.locator("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo").waitFor();
+  step("agenda: retorno do registro já preenchido e vinculado; apagar volta para a lista");
   await page.goto(`${BASE}/ajustes/`); // o bloqueio, a seguir, começa nos Ajustes
 
   // --- Bloqueio por PIN e biometria ------------------------------------------
@@ -929,11 +1032,13 @@ try {
   await page.waitForFunction(() => document.querySelector("#name")?.value === "Vitamina D", null, fast);
   await page.click("nav >> text=Pressão");
   await page.waitForSelector("#tela [aria-label='Medições de pressão'] >> text=150/95", fast);
+  await page.click("nav >> text=Agenda");
+  await page.waitForSelector("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo", fast);
   await page.click("nav >> text=Ajustes");
   await page.locator("#tela nav[aria-label='Notificações'] >> text=Com o nome").waitFor(fast);
   await page.waitForSelector("header button[aria-label^='Lembretes']", fast);
   await page.unroute("**/rest/v1/**");
-  step(`telas instantâneas: 7 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
+  step(`telas instantâneas: 8 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
 
   await page.click("text=Sair da conta");
   await page.locator("dialog[role=alertdialog][open] >> text=Sair da conta?").waitFor();

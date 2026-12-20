@@ -34,6 +34,7 @@ export const TABELAS = [
   'ai_saved_questions',
   'ai_analyses',
   'bp_readings',
+  'appointments',
 ];
 
 // Restaurar um único item com os filhos dele. Apagar um remédio apaga junto o histórico de doses;

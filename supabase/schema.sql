@@ -671,6 +671,103 @@ create index if not exists bp_readings_user_measured_idx
   on public.bp_readings (user_id, measured_at desc);
 
 -- ---------------------------------------------------------------------
+-- 6e. appointments — agenda de consultas e exames (aba Agenda)
+-- Lembretes por push: na véspera (24 h antes) e pouco antes (2 h antes),
+-- pelo mesmo agendador dos remédios (claim_due_appointments). notified_*_for
+-- guarda o horário já avisado: mudar o horário libera o aviso de novo.
+-- ---------------------------------------------------------------------
+create table if not exists public.appointments (
+  id                 uuid primary key default gen_random_uuid(),
+  user_id            uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind               text not null default 'consultation'
+                       check (kind in ('consultation', 'exam', 'follow_up', 'procedure', 'other')),
+  title              text not null check (char_length(btrim(title)) between 1 and 120),
+  scheduled_at       timestamptz not null,
+  location           text check (char_length(location) <= 200),
+  -- Preparo e anotações (ex.: jejum de 8 h, levar exames anteriores).
+  notes              text check (char_length(notes) <= 2000),
+  -- Perguntas para levar ao médico (escritas ou geradas pela IA).
+  questions          text check (char_length(questions) <= 4000),
+  record_id          uuid,
+  remind             boolean not null default true,
+  notified_day_for   timestamptz,
+  notified_soon_for  timestamptz,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+
+  constraint appointments_record_fk
+    foreign key (record_id, user_id)
+    references public.medical_records (id, user_id)
+    on delete set null (record_id)
+);
+
+create index if not exists appointments_user_scheduled_idx
+  on public.appointments (user_id, scheduled_at);
+create index if not exists appointments_remind_idx
+  on public.appointments (scheduled_at) where remind;
+
+drop trigger if exists appointments_set_updated_at on public.appointments;
+create trigger appointments_set_updated_at
+  before update on public.appointments
+  for each row execute function public.set_updated_at();
+
+-- Reserva os lembretes de agenda que vencem agora (chamada por disparar-lembretes).
+--   'day'  : de 24 h a 2 h antes;  'soon': nas 2 h antes.
+-- Não avisa a etapa em que o compromisso foi criado/alterado (a pessoa acabou de ver).
+-- Mudar só as perguntas/anotações não reabre aviso: o que conta é o horário avisado.
+create or replace function public.claim_due_appointments()
+returns table (
+  appointment_id uuid,
+  user_id uuid,
+  kind text,
+  title text,
+  location text,
+  scheduled_at timestamptz,
+  stage text,
+  privacy public.notification_privacy,
+  timezone text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  return query
+  with locked as (
+    select a.id, a.scheduled_at, a.created_at, a.notified_day_for, a.notified_soon_for,
+           case when a.scheduled_at <= now() + interval '2 hours' then 'soon' else 'day' end as stage
+      from public.appointments a
+     where a.remind
+       and a.scheduled_at > now()
+       and a.scheduled_at <= now() + interval '24 hours'
+       for update skip locked
+  ),
+  claimable as (
+    select l.id, l.stage
+      from locked l
+     where case l.stage
+             when 'soon' then l.notified_soon_for is distinct from l.scheduled_at
+                              and l.created_at < l.scheduled_at - interval '2 hours'
+             else l.notified_day_for is distinct from l.scheduled_at
+                  and l.created_at < l.scheduled_at - interval '24 hours'
+           end
+  )
+  update public.appointments a
+     set notified_day_for = a.scheduled_at,
+         notified_soon_for = case when c.stage = 'soon' then a.scheduled_at else a.notified_soon_for end
+    from claimable c
+   where a.id = c.id
+  returning a.id, a.user_id, a.kind, a.title, a.location, a.scheduled_at, c.stage,
+            coalesce((select p.notification_privacy from public.profiles p where p.id = a.user_id),
+                     'discreet'::public.notification_privacy),
+            coalesce((select p.timezone from public.profiles p where p.id = a.user_id), 'America/Sao_Paulo');
+end;
+$$;
+
+revoke execute on function public.claim_due_appointments() from public, anon, authenticated;
+grant execute on function public.claim_due_appointments() to service_role;
+
+-- ---------------------------------------------------------------------
 -- 7. Row Level Security
 -- ---------------------------------------------------------------------
 alter table public.profiles            enable row level security;
@@ -681,11 +778,12 @@ alter table public.push_subscriptions  enable row level security;
 alter table public.ai_saved_questions  enable row level security;
 alter table public.ai_analyses         enable row level security;
 alter table public.bp_readings         enable row level security;
+alter table public.appointments        enable row level security;
 
 -- Nada para visitantes não autenticados.
 revoke all on public.profiles, public.medical_records, public.medications,
               public.medication_logs, public.push_subscriptions,
-              public.ai_saved_questions, public.ai_analyses, public.bp_readings from anon;
+              public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments from anon;
 
 -- Permissões explícitas para usuários logados. Projetos novos do Supabase podem
 -- não expor automaticamente as tabelas criadas por SQL; sem estes GRANTs o
@@ -694,12 +792,12 @@ revoke all on public.profiles, public.medical_records, public.medications,
 grant usage on schema public to authenticated, service_role;
 grant select, insert, update, delete
   on public.medical_records, public.medications, public.medication_logs, public.push_subscriptions,
-     public.ai_saved_questions, public.ai_analyses, public.bp_readings
+     public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments
   to authenticated;
 grant select, insert, update on public.profiles to authenticated;
 grant all on public.profiles, public.medical_records, public.medications,
              public.medication_logs, public.push_subscriptions, public.ai_usage,
-             public.ai_saved_questions, public.ai_analyses, public.bp_readings
+             public.ai_saved_questions, public.ai_analyses, public.bp_readings, public.appointments
   to service_role;
 
 -- profiles: o próprio usuário lê e edita (criação é pelo trigger).
@@ -725,7 +823,7 @@ declare
   t text;
 begin
   foreach t in array array['medical_records', 'medications', 'medication_logs', 'push_subscriptions',
-                         'ai_saved_questions', 'ai_analyses', 'bp_readings']
+                         'ai_saved_questions', 'ai_analyses', 'bp_readings', 'appointments']
   loop
     execute format('drop policy if exists %I on public.%I', t || '_select_own', t);
     execute format(

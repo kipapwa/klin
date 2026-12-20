@@ -240,9 +240,14 @@ export function RecordView() {
             {formatDate(record.follow_up_date)}
             {record.follow_up_in_days ? ` (em ${record.follow_up_in_days} dias)` : ""}
           </p>
-          <button type="button" className={`${button} mt-3`} onClick={addFollowUpToCalendar}>
-            Adicionar ao calendário
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link href={`/agenda/editar/?registro=${record.id}`} className={`${button} bg-teal-700 text-white hover:bg-teal-800`}>
+              🗓️ Agendar retorno
+            </Link>
+            <button type="button" className={button} onClick={addFollowUpToCalendar}>
+              Adicionar ao calendário
+            </button>
+          </div>
         </Section>
       ) : null}
 

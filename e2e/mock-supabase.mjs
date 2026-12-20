@@ -201,6 +201,35 @@ export function startSupabase(port) {
       state.calls.push("DELETE push_subscriptions");
       return send(res, 204);
     }
+    // Agenda (consultas e exames).
+    if (p === "/rest/v1/appointments") {
+      state.appointments ??= [];
+      const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+      if (req.method === "GET") {
+        const rows = state.appointments.filter((a) => !id || a.id === id).sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
+        return one ? (rows[0] ? send(res, 200, rows[0]) : send(res, 200, null)) : send(res, 200, rows);
+      }
+      if (req.method === "POST") {
+        const b = JSON.parse(raw);
+        const row = { id: crypto.randomUUID(), kind: "consultation", location: null, notes: null, questions: null, record_id: null, remind: true, ...b };
+        state.appointments.push(row);
+        state.calls.push("POST appointments");
+        return send(res, 201, one ? row : [row]);
+      }
+      if (req.method === "PATCH") {
+        const row = state.appointments.find((a) => a.id === id);
+        if (!row) return send(res, 406, { code: "PGRST116" });
+        const patch = JSON.parse(raw);
+        Object.assign(row, patch);
+        state.calls.push(`PATCH appointments ${Object.keys(patch).join(",")}`);
+        return one ? send(res, 200, row) : (req.headers.prefer || "").includes("return=representation") ? send(res, 200, [row]) : send(res, 204);
+      }
+      if (req.method === "DELETE") {
+        state.appointments = state.appointments.filter((a) => a.id !== id);
+        state.calls.push("DELETE appointments");
+        return send(res, 204);
+      }
+    }
     // Medições de pressão.
     if (p === "/rest/v1/bp_readings") {
       state.bp ??= [];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildFollowUpIcs } from "./ics.ts";
+import { buildFollowUpIcs, buildTimedIcs } from "./ics.ts";
 
 const now = new Date("2026-11-18T15:04:05.678Z");
 
@@ -24,4 +24,13 @@ test("escapa caracteres especiais e dobra linhas longas", () => {
 
 test("data inválida é recusada", () => {
   assert.throws(() => buildFollowUpIcs({ uid: "x", date: "31/12/2026" }));
+});
+
+test("evento com horário: início/fim em UTC, local e dois alarmes", () => {
+  const ics = buildTimedIcs({ uid: "abc", start: "2026-11-25T11:30:00.000Z", title: "Consulta", location: "Clínica X, sala 2", now: new Date("2026-11-22T00:00:00Z") });
+  assert.ok(ics.includes("DTSTART:20261125T113000Z\r\n"));
+  assert.ok(ics.includes("DTEND:20261125T123000Z\r\n"));
+  assert.ok(ics.includes("LOCATION:Clínica X\\, sala 2\r\n"));
+  assert.ok(ics.includes("TRIGGER:-P1D") && ics.includes("TRIGGER:-PT2H"));
+  assert.throws(() => buildTimedIcs({ uid: "x", start: "ontem", title: "x" }));
 });

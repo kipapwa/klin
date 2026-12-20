@@ -59,6 +59,45 @@ export function buildFollowUpIcs({ uid, date, title = "Retorno médico", descrip
   return lines.map(fold).join("\r\n") + "\r\n";
 }
 
+const utcStamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+
+export interface TimedEvent {
+  uid: string;
+  start: string; // ISO
+  minutes?: number;
+  /** Discreto por padrão (ex.: "Consulta"): o calendário pode sincronizar com outros serviços. */
+  title: string;
+  location?: string | null;
+  now?: Date;
+}
+
+/** Evento com horário (consulta/exame), com alarmes 1 dia e 2 horas antes. */
+export function buildTimedIcs({ uid, start, minutes = 60, title, location, now = new Date() }: TimedEvent): string {
+  const begin = new Date(start);
+  if (Number.isNaN(begin.getTime())) throw new Error("data inválida");
+  const end = new Date(begin.getTime() + minutes * 60_000);
+  const alarm = (trigger: string) => ["BEGIN:VALARM", "ACTION:DISPLAY", `TRIGGER:${trigger}`, `DESCRIPTION:${escapeText(title)}`, "END:VALARM"];
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Klin//Registros Medicos//PT-BR",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${uid}@klin`,
+    `DTSTAMP:${utcStamp(now)}`,
+    `DTSTART:${utcStamp(begin)}`,
+    `DTEND:${utcStamp(end)}`,
+    `SUMMARY:${escapeText(title)}`,
+    ...(location ? [`LOCATION:${escapeText(location)}`] : []),
+    ...alarm("-P1D"),
+    ...alarm("-PT2H"),
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  return lines.map(fold).join("\r\n") + "\r\n";
+}
+
 /** Baixa o .ics no navegador (abre o app de calendário no celular). */
 export function downloadIcs(filename: string, content: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: "text/calendar;charset=utf-8" }));

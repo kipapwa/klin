@@ -6,7 +6,7 @@
  * simples. Nada é guardado. TS puro: testável no Node e no Deno.
  */
 
-export type AnalysisScope = "records" | "medications" | "pressure";
+export type AnalysisScope = "records" | "medications" | "pressure" | "appointment";
 
 export const MIN_QUESTION_CHARS = 3;
 export const MAX_QUESTION_CHARS = 500;
@@ -23,7 +23,7 @@ export interface AnalysisRequest {
 export function parseAnalysisRequest(body: unknown): AnalysisRequest | null {
   if (!body || typeof body !== "object") return null;
   const { scope, question, context } = body as Record<string, unknown>;
-  if (scope !== "records" && scope !== "medications" && scope !== "pressure") return null;
+  if (scope !== "records" && scope !== "medications" && scope !== "pressure" && scope !== "appointment") return null;
   if (typeof question !== "string" || typeof context !== "string") return null;
   const q = question.trim();
   if (q.length < MIN_QUESTION_CHARS || q.length > MAX_QUESTION_CHARS) return null;
@@ -47,6 +47,7 @@ const SCOPE_LABEL: Record<AnalysisScope, string> = {
   records: "Registros de saúde (notas de consultas, sintomas, exames, pressão etc.)",
   medications: "Remédios com horários, adesão e histórico de doses",
   pressure: "Medições de pressão arterial (máxima/mínima em mmHg e batimentos), anotadas pela própria pessoa em casa",
+  appointment: "Próxima consulta ou exame da pessoa e os dados recentes dela (registros, remédios e pressão)",
 };
 
 export function analysisUserPrompt(req: AnalysisRequest, today: string): string {

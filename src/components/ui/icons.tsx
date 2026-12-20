@@ -126,3 +126,10 @@ export const HeartPulseIcon = (p: IconProps) => (
     <path d="M3.5 12h4l1.5-3 3 6 1.5-3h3" />
   </Svg>
 );
+
+export const CalendarIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M16 3v4M8 3v4M3 10h18" />
+  </Svg>
+);

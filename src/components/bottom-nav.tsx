@@ -2,7 +2,7 @@
 
 import { GuardedLink as Link } from "@/components/ui/guarded-link";
 import { usePathname } from "next/navigation";
-import { HeartPulseIcon, PillIcon, SettingsIcon, TimelineIcon } from "@/components/ui/icons";
+import { CalendarIcon, HeartPulseIcon, PillIcon, SettingsIcon, TimelineIcon } from "@/components/ui/icons";
 
 const TABS = [
   {
@@ -13,6 +13,7 @@ const TABS = [
   },
   { href: "/medicamentos/", label: "Remédios", Icon: PillIcon, match: (p: string) => p.startsWith("/medicamentos") },
   { href: "/pressao/", label: "Pressão", Icon: HeartPulseIcon, match: (p: string) => p.startsWith("/pressao") },
+  { href: "/agenda/", label: "Agenda", Icon: CalendarIcon, match: (p: string) => p.startsWith("/agenda") },
   { href: "/ajustes/", label: "Ajustes", Icon: SettingsIcon, match: (p: string) => p.startsWith("/ajustes") },
 ];
 

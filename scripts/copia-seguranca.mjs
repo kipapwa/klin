@@ -26,6 +26,7 @@ const TABELAS = [
   ['ai_saved_questions', 'id'],
   ['ai_analyses', 'id'],
   ['bp_readings', 'id'],
+  ['appointments', 'id'],
 ];
 const POR_VEZ = 1000;
 

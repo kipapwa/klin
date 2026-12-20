@@ -40,7 +40,7 @@ declare
 begin
   -- Mesmas tabelas da cópia (scripts/copia-seguranca.mjs).
   if p_tabela not in ('profiles', 'medical_records', 'medications', 'medication_logs',
-                      'ai_saved_questions', 'ai_analyses', 'bp_readings') then
+                      'ai_saved_questions', 'ai_analyses', 'bp_readings', 'appointments') then
     raise exception 'Tabela % não pode ser restaurada.', p_tabela;
   end if;
   if p_modo not in ('faltando', 'sobrescrever') then raise exception 'Modo inválido: %', p_modo; end if;

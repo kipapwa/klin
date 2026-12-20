@@ -273,3 +273,39 @@ test("pressão: medições só do dono, valores fora da faixa recusados", async 
   await assert.rejects(as(B, `insert into public.bp_readings (user_id, systolic, diastolic) values ('${A}', 120, 80)`));
   await as(A, "insert into public.ai_saved_questions (scope, question) values ('pressure', 'Minha pressão melhorou?')");
 });
+
+test("agenda: só do dono, vínculo com o registro e lembretes na véspera e pouco antes", async () => {
+  const { rows } = await as(A, "insert into public.appointments (kind, title, scheduled_at, location) values ('consultation', 'Cardiologista', now() + interval '3 days', 'Clínica X') returning id");
+  assert.equal((await as(B, "select * from public.appointments")).rows.length, 0, "B não vê");
+  assert.equal((await as(B, `update public.appointments set title = 'x' where id = '${rows[0].id}' returning id`)).rows.length, 0);
+  await assert.rejects(as(A, "insert into public.appointments (kind, title, scheduled_at) values ('festa', 'x', now())"), "tipo inválido");
+  await assert.rejects(as(A, "insert into public.appointments (title, scheduled_at) values ('  ', now())"), "título vazio");
+  const { rows: recB } = await as(B, "insert into public.medical_records (title) values ('de B') returning id");
+  await assert.rejects(as(A, `insert into public.appointments (title, scheduled_at, record_id) values ('x', now(), '${recB[0].id}')`), "registro de outro usuário");
+
+  // Lembretes (criados há dias, como na vida real).
+  await db.exec(`
+    insert into public.appointments (id, user_id, title, scheduled_at, created_at) values
+      ('a0000000-0000-0000-0000-000000000001', '${A}', 'Amanhã', now() + interval '20 hours', now() - interval '5 days'),
+      ('a0000000-0000-0000-0000-000000000002', '${A}', 'Daqui a pouco', now() + interval '90 minutes', now() - interval '5 days'),
+      ('a0000000-0000-0000-0000-000000000003', '${A}', 'Recém-criado', now() + interval '20 hours', now()),
+      ('a0000000-0000-0000-0000-000000000004', '${A}', 'Sem aviso', now() + interval '20 hours', now() - interval '5 days');
+    update public.appointments set remind = false where id = 'a0000000-0000-0000-0000-000000000004';`);
+  const claim = async () => (await db.query("select appointment_id::text as id, stage, privacy from public.claim_due_appointments() order by 1")).rows;
+  assert.deepEqual(
+    (await claim()).map((r) => [r.id.slice(-1), r.stage]),
+    [["1", "day"], ["2", "soon"]],
+  );
+  assert.deepEqual(await claim(), [], "não repete");
+
+  // Mudou o horário para daqui a 1 h: avisa a etapa "pouco antes".
+  await db.exec("update public.appointments set scheduled_at = now() + interval '1 hour' where id = 'a0000000-0000-0000-0000-000000000001'");
+  assert.deepEqual((await claim()).map((r) => [r.id.slice(-1), r.stage]), [["1", "soon"]]);
+
+  await db.exec("set role authenticated;");
+  try {
+    await assert.rejects(db.query("select * from public.claim_due_appointments()"), "usuário não chama o agendador");
+  } finally {
+    await db.exec("reset role;");
+  }
+});
