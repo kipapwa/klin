@@ -15,7 +15,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: withBase("/"),
     display: "standalone",
     orientation: "portrait",
-    background_color: "#ffffff",
+    // Tela que o Android mostra antes de o app carregar: mesma cor da abertura animada (sem clarão branco).
+    background_color: "#0f766e",
     theme_color: "#0f766e",
     categories: ["health", "medical"],
     icons: [
