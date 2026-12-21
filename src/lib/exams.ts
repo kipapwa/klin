@@ -3,6 +3,7 @@
  * (só o dono lê/grava/apaga, pelas políticas do Storage). Regras em ./exam.
  */
 import { cleanFileName, EXAM_LIMITS, examMime, isImage, MIME_EXT, sortExams, type Exam, type ExamFile, type ExamInput } from "./exam";
+import type { ExamForAi } from "./exam-report";
 import { shrinkImage } from "./image";
 import { getSupabase } from "./supabase";
 import { isNetworkFailure, UserFacingError } from "./records";
@@ -126,4 +127,22 @@ export function listItem(e: Exam): Exam {
   const { content_md: _omit, ...rest } = e;
   void _omit;
   return rest;
+}
+
+/** No máximo isso de exames vai para a IA (o texto passa do limite bem antes). */
+const AI_MAX_EXAMS = 100;
+
+/**
+ * Exames com o texto transcrito, para o "Perguntar à IA". `ids` = só esses
+ * (lista filtrada ou um exame); null = os mais recentes.
+ */
+export async function getExamsForAi(ids: string[] | null): Promise<ExamForAi[]> {
+  let q = getSupabase().from("exams").select("kind, title, exam_date, place, notes, ai_summary, content_md");
+  if (ids) {
+    if (!ids.length) return [];
+    q = q.in("id", ids.slice(0, AI_MAX_EXAMS));
+  }
+  const { data, error } = await q.order("exam_date", { ascending: false }).limit(AI_MAX_EXAMS);
+  if (error) throw fail("carregar os exames", error);
+  return (data ?? []) as ExamForAi[];
 }

@@ -41,13 +41,24 @@ const userMessage = (err: unknown, fallback: string) =>
  * (`lib/ai-history.ts`). `scopeNote` explica o que vai ser analisado;
  * `controls` (ex.: período) fica acima.
  */
+const DEFAULT_LABEL: Record<AnalysisScope, string> = {
+  records: "sobre seus registros",
+  medications: "sobre seus remédios",
+  pressure: "sobre sua pressão",
+  appointment: "sobre a consulta",
+  exams: "sobre seus exames",
+};
+
 export function AskAiButton({
   scope,
   prepare,
   scopeNote,
   controls,
   disabled = false,
+  label,
 }: {
+  /** Texto depois de "Perguntar à IA" (padrão: conforme o escopo). */
+  label?: string;
   scope: AnalysisScope;
   prepare: () => Promise<PreparedReport>;
   scopeNote: string;
@@ -63,7 +74,7 @@ export function AskAiButton({
         onClick={() => setOpen(true)}
         className="flex w-full items-center justify-center gap-2 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-50 dark:border-teal-900 dark:bg-teal-950 dark:text-teal-200"
       >
-        <span aria-hidden>✨</span> Perguntar à IA {scope === "records" ? "sobre seus registros" : scope === "pressure" ? "sobre sua pressão" : "sobre seus remédios"}
+        <span aria-hidden>✨</span> Perguntar à IA {label ?? DEFAULT_LABEL[scope]}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Perguntar à IA">
         {open ? <AskAi scope={scope} prepare={prepare} scopeNote={scopeNote} controls={controls} onClose={() => setOpen(false)} /> : null}

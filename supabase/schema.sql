@@ -644,14 +644,14 @@ create table if not exists public.ai_analyses (
 create index if not exists ai_analyses_user_idx
   on public.ai_analyses (user_id, scope, created_at desc);
 
--- Escopo "pressure" (aba Pressão). O check do create table acima ganha nome
+-- Escopos "pressure" (aba Pressão) e "exams" (aba Exames). O check do create table acima ganha nome
 -- automático (<tabela>_scope_check); recriado aqui para valer em bancos antigos.
 alter table public.ai_saved_questions drop constraint if exists ai_saved_questions_scope_check;
 alter table public.ai_saved_questions add constraint ai_saved_questions_scope_check
-  check (scope in ('records', 'medications', 'pressure'));
+  check (scope in ('records', 'medications', 'pressure', 'exams'));
 alter table public.ai_analyses drop constraint if exists ai_analyses_scope_check;
 alter table public.ai_analyses add constraint ai_analyses_scope_check
-  check (scope in ('records', 'medications', 'pressure'));
+  check (scope in ('records', 'medications', 'pressure', 'exams'));
 
 -- ---------------------------------------------------------------------
 -- 6d. bp_readings — medições de pressão arterial (aba Pressão)

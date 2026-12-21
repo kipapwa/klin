@@ -2,10 +2,26 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { AskAiButton } from "@/components/ai/ask-ai";
 import { Spinner } from "@/components/ui/spinner";
 import { useScreen } from "@/hooks/use-screen";
 import { EXAM_KIND_ICON, EXAM_KIND_LABEL, EXAM_KIND_ORDER, examDateLabel, filterExams, groupByYear, type Exam, type ExamKind } from "@/lib/exam";
+import { countWithoutText } from "@/lib/exam-report";
 import { listExams } from "@/lib/exams";
+import { prepareExamsReport } from "@/lib/export-report";
+
+/** O que a IA vai ler (aparece na folha do "Perguntar à IA"). */
+function aiNote(shown: Exam[], filtered: boolean): string {
+  const n = shown.length;
+  const what = filtered
+    ? n === 1 ? "o exame que aparece na lista" : `os ${n} exames que aparecem na lista`
+    : n === 1 ? "seu exame" : `seus ${n} exames`;
+  const unread = countWithoutText(shown.map((e) => ({ ...e, content_md: null })));
+  const tip = unread
+    ? ` ${n === 1 ? "Ele ainda não foi lido" : unread === 1 ? "1 deles ainda não foi lido" : `${unread} deles ainda não foram lidos`}: abra o exame, toque no lápis e use "Preencher com a IA" para a IA conhecer o conteúdo.`
+    : "";
+  return `A IA vai ler ${what}, com o texto e o resumo${n === 1 ? "" : " de cada um"}.${tip}`;
+}
 
 const chip = (on: boolean) =>
   `shrink-0 rounded-full px-3 py-1.5 text-sm font-medium ${on ? "bg-teal-700 text-white" : "border border-zinc-300 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"}`;
@@ -56,6 +72,14 @@ export function ExamList() {
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold tracking-tight">Seus exames</h1>
+      {all.length > 0 ? (
+        <AskAiButton
+          scope="exams"
+          disabled={shown.length === 0}
+          prepare={() => prepareExamsReport(shown.length === all.length ? null : shown.map((e) => e.id))}
+          scopeNote={aiNote(shown, shown.length !== all.length)}
+        />
+      ) : null}
       {all.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 p-5 text-center text-sm text-zinc-500 dark:border-zinc-700">
           <p className="text-3xl" aria-hidden>

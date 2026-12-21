@@ -5,7 +5,7 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import type { ReportDoc } from "./report.ts";
 
-export type AnalysisScope = "records" | "medications" | "pressure" | "appointment";
+export type AnalysisScope = "records" | "medications" | "pressure" | "appointment" | "exams";
 
 export const MIN_QUESTION_CHARS = 3;
 export const MAX_QUESTION_CHARS = 500;
@@ -31,6 +31,12 @@ export const SUGGESTIONS: Record<AnalysisScope, string[]> = {
     "Em que horário ela fica mais alta?",
     "Melhorou em relação ao mês passado?",
     "O que levar para o médico sobre a pressão?",
+  ],
+  exams: [
+    "Resuma meus exames",
+    "Quais valores estão fora da referência?",
+    "Como meus resultados mudaram com o tempo?",
+    "O que perguntar ao médico sobre esses exames?",
   ],
   appointment: [
   ],

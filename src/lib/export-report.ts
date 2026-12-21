@@ -81,3 +81,10 @@ export async function preparePressureReport(days: number): Promise<PreparedRepor
     filename: pressureReportFilename(now),
   };
 }
+
+/** Exames (todos os da lista na tela, ou um só) com o texto de cada um, para a IA. */
+export async function prepareExamsReport(ids: string[] | null): Promise<PreparedReport> {
+  const [{ getExamsForAi }, { buildExamsReport }] = await Promise.all([import("./exams"), import("./exam-report")]);
+  const exams = await getExamsForAi(ids);
+  return { doc: buildExamsReport(exams, new Date()), filename: "klin-exames.pdf" };
+}

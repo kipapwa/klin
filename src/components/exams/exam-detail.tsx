@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AskAiButton } from "@/components/ai/ask-ai";
 import { useConfirm } from "@/components/ui/confirm";
 import { PencilIcon } from "@/components/ui/icons";
 import { Markdown } from "@/components/ui/markdown";
@@ -10,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useScreen } from "@/hooks/use-screen";
 import { EXAM_KIND_ICON, EXAM_KIND_LABEL, examDateLabel, isImage, sizeLabel, type Exam, type ExamFile } from "@/lib/exam";
 import { deleteExam, downloadExamFile, getExam, signedExamUrl } from "@/lib/exams";
+import { prepareExamsReport } from "@/lib/export-report";
 import { UserFacingError } from "@/lib/records";
 import { forgetScreen, readScreen, writeScreen } from "@/lib/screen-cache";
 
@@ -222,6 +224,18 @@ export function ExamDetail() {
         </section>
       ) : null}
       {e.content_md ? <ExamText source={e.content_md} /> : null}
+      {e.content_md || e.ai_summary ? (
+        <AskAiButton
+          scope="exams"
+          label="sobre este exame"
+          prepare={() => prepareExamsReport([e.id])}
+          scopeNote="A IA vai ler este exame: o texto, o resumo e as suas anotações."
+        />
+      ) : (
+        <p className="rounded-2xl border border-dashed border-zinc-300 p-4 text-sm text-zinc-500 dark:border-zinc-700">
+          Para perguntar à IA sobre este exame, toque no lápis e use <strong>✨ Preencher com a IA</strong>: ela lê o documento primeiro.
+        </p>
+      )}
 
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">{e.files.length === 1 ? "Arquivo" : `Arquivos (${e.files.length})`}</h2>

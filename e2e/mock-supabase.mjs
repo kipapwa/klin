@@ -390,9 +390,12 @@ export function startSupabase(port) {
     }
     if (p === "/rest/v1/exams") {
       state.exams ??= [];
-      const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+      const idParam = url.searchParams.get("id") ?? "";
+      const ids = idParam.startsWith("in.(") ? idParam.slice(4, -1).split(",") : null;
+      const id = ids ? undefined : idParam.replace(/^eq\./, "") || undefined;
       if (req.method === "GET") {
-        const rows = state.exams.filter((e) => !id || e.id === id).sort((a, b) => b.exam_date.localeCompare(a.exam_date));
+        if (ids) state.calls.push(`GET exams in ${ids.length}`);
+        const rows = state.exams.filter((e) => (!id || e.id === id) && (!ids || ids.includes(e.id))).sort((a, b) => b.exam_date.localeCompare(a.exam_date));
         return one ? send(res, 200, rows[0] ?? null) : send(res, 200, rows);
       }
       if (req.method === "POST") {

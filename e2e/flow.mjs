@@ -1084,6 +1084,19 @@ try {
   await page.locator("#tela [aria-label='Resumo da IA'] >> text=A glicose veio um pouco acima").waitFor();
   await page.click("#tela summary:has-text('Exame em texto')");
   await page.locator("#tela table td >> text=Hemoglobina").waitFor();
+  // Perguntar à IA sobre este exame: vai o texto transcrito e o resumo, só deste exame.
+  await page.click("#tela button:has-text('Perguntar à IA sobre este exame')");
+  const askExam = page.locator("dialog[aria-label='Perguntar à IA']");
+  await askExam.locator("[aria-label='Sugestões'] >> text=Quais valores estão fora da referência?").click();
+  await askExam.locator("button:has-text('Analisar')").click();
+  await askExam.locator("[aria-label='Resposta da IA']").waitFor();
+  {
+    const q = state.analyses.at(-1);
+    if (q.scope !== "exams" || !q.context.includes("| Glicose | **112** | mg/dL | 70 a 99 |") || !q.context.includes("Fora da referência:") || !state.calls.includes("GET exams in 1")) {
+      throw new Error("pergunta sobre o exame enviou dados errados: " + q.context.slice(0, 400));
+    }
+  }
+  await askExam.locator("[aria-label='Fechar']").click();
   await page.waitForFunction(() => {
     const img = document.querySelector("#tela img[alt='pagina-2.png']");
     return img && img.complete && img.naturalWidth > 0;
@@ -1120,7 +1133,16 @@ try {
   await page.locator("#tela >> text=Nenhum exame encontrado").waitFor();
   await page.click("#tela [aria-label='Tipo de exame'] >> text=Todos");
   await page.screenshot({ path: `${shots}/40-exames.png` });
-  step("exames: PDF + foto enviados (bytes conferidos), recusa .docx e data futura, IA preenche e transcreve em Markdown, foto na tela, baixar, abrir, editar e buscar");
+  // Perguntar à IA sobre todos os exames (a lista inteira: sem filtro por id).
+  await page.click("#tela button:has-text('Perguntar à IA sobre seus exames')");
+  const askExams = page.locator("dialog[aria-label='Perguntar à IA']");
+  await askExams.locator("text=A IA vai ler seu exame, com o texto e o resumo.").waitFor();
+  await askExams.locator("[aria-label='Sugestões'] >> text=Resuma meus exames").click();
+  await askExams.locator("button:has-text('Analisar')").click();
+  await askExams.locator("[aria-label='Resposta da IA']").waitFor();
+  if (state.analyses.at(-1).scope !== "exams" || !state.analyses.at(-1).context.includes("Hemograma completo")) throw new Error("pergunta sobre os exames errada");
+  await askExams.locator("[aria-label='Fechar']").click();
+  step("exames: PDF + foto enviados (bytes conferidos), recusa .docx e data futura, IA preenche e transcreve em Markdown, perguntar à IA (um exame e todos), foto na tela, baixar, abrir, editar e buscar");
 
   // Exame da Agenda que já passou: "Guardar o resultado" abre o formulário preenchido.
   const pastExam = { id: crypto.randomUUID(), kind: "exam", title: "Raio-X do tórax", scheduled_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), location: "Clínica Sol", notes: null, questions: null, record_id: null, remind: false };

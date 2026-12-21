@@ -247,6 +247,7 @@ test("Perguntar à IA: perguntas favoritas e histórico só do dono", async () =
     "mesma pergunta não duplica",
   );
   await assert.rejects(as(A, "insert into public.ai_saved_questions (scope, question) values ('outro', 'Pergunta')"), "escopo inválido");
+  await as(A, "insert into public.ai_saved_questions (scope, question) values ('exams', 'Resuma meus exames')");
   await assert.rejects(as(A, "insert into public.ai_saved_questions (scope, question) values ('records', '  a ')"), "pergunta curta demais");
 
   const { rows } = await as(A, `insert into public.ai_analyses (scope, question, answer, provider, scope_note)

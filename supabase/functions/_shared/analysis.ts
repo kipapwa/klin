@@ -6,7 +6,7 @@
  * simples. Nada é guardado. TS puro: testável no Node e no Deno.
  */
 
-export type AnalysisScope = "records" | "medications" | "pressure" | "appointment";
+export type AnalysisScope = "records" | "medications" | "pressure" | "appointment" | "exams";
 
 export const MIN_QUESTION_CHARS = 3;
 export const MAX_QUESTION_CHARS = 500;
@@ -23,7 +23,7 @@ export interface AnalysisRequest {
 export function parseAnalysisRequest(body: unknown): AnalysisRequest | null {
   if (!body || typeof body !== "object") return null;
   const { scope, question, context } = body as Record<string, unknown>;
-  if (scope !== "records" && scope !== "medications" && scope !== "pressure" && scope !== "appointment") return null;
+  if (scope !== "records" && scope !== "medications" && scope !== "pressure" && scope !== "appointment" && scope !== "exams") return null;
   if (typeof question !== "string" || typeof context !== "string") return null;
   const q = question.trim();
   if (q.length < MIN_QUESTION_CHARS || q.length > MAX_QUESTION_CHARS) return null;
@@ -48,6 +48,7 @@ const SCOPE_LABEL: Record<AnalysisScope, string> = {
   medications: "Remédios com horários, adesão e histórico de doses",
   pressure: "Medições de pressão arterial (máxima/mínima em mmHg e batimentos), anotadas pela própria pessoa em casa",
   appointment: "Próxima consulta ou exame da pessoa e os dados recentes dela (registros, remédios e pressão)",
+  exams: "Resultados de exames guardados pela pessoa (laboratório, imagem, coração), com o texto de cada exame transcrito do laudo, o resumo e as anotações dela. Para comparar valores, use as datas dos exames",
 };
 
 export function analysisUserPrompt(req: AnalysisRequest, today: string): string {
