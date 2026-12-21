@@ -100,3 +100,14 @@ test("ordem das IAs: ai_first=groq tenta o Groq primeiro; o resto começa pelo G
   await assert.rejects(runChain(cfg, silent, calls));
   assert.deepEqual(order, ["gemini", "groq"]);
 });
+
+test("tempo-limite: Gemini 80 s e Groq 30 s por padrão; segredos mudam", async () => {
+  const { aiConfigFromEnv } = await import("./ai-env.ts");
+  const none = aiConfigFromEnv(() => undefined);
+  assert.equal(none.geminiTimeoutMs, 80000);
+  assert.equal(none.timeoutMs, 30000);
+  const set = aiConfigFromEnv((n) => ({ GEMINI_TIMEOUT_MS: "100000", AI_TIMEOUT_MS: "20000" })[n]);
+  assert.equal(set.geminiTimeoutMs, 100000);
+  assert.equal(set.timeoutMs, 20000);
+  assert.equal(aiConfigFromEnv((n) => (n === "GEMINI_TIMEOUT_MS" ? "abc" : undefined)).geminiTimeoutMs, 80000);
+});

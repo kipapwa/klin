@@ -11,7 +11,7 @@
  *
  * TS puro, sem APIs do Deno (testável no Node).
  */
-import { type AiConfig, AiError, type Logger, postJson, type Provider, runChain, supportsThinkingLevel } from "./ai.ts";
+import { type AiConfig, AiError, geminiTimeout, type Logger, postJson, type Provider, runChain, supportsThinkingLevel } from "./ai.ts";
 import { parseJsonObject } from "./clinical-note.ts";
 
 export const PHOTO_MIMES = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -110,7 +110,7 @@ export async function readBpWithGemini(req: BpPhotoRequest, cfg: AiConfig): Prom
         ...(supportsThinkingLevel(cfg.geminiModel) ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}),
       },
     }),
-  }, cfg.timeoutMs);
+  }, geminiTimeout(cfg));
   const candidate = (data.candidates as Array<Record<string, unknown>> | undefined)?.[0];
   if (!candidate) throw new AiError("gemini", "sem resposta (bloqueada ou vazia)");
   const parts = ((candidate.content as Record<string, unknown> | undefined)?.parts ?? []) as Array<{ text?: string; thought?: boolean }>;

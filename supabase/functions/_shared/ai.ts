@@ -28,7 +28,10 @@ export interface AiConfig {
   groqChatModel: string;
   /** Modelo do Groq que enxerga imagens (leitura da foto do aparelho de pressão). */
   groqVisionModel?: string;
+  /** Tempo-limite de cada chamada ao Groq (e ao Gemini, se geminiTimeoutMs faltar). */
   timeoutMs: number;
+  /** Tempo-limite do Gemini, que "pensa" e às vezes passa de 30 s no plano grátis. */
+  geminiTimeoutMs?: number;
   /** Qual IA tenta primeiro (escolha da pessoa em Ajustes → IA). Padrão: Gemini. */
   first?: Provider;
 }
@@ -159,6 +162,11 @@ export async function postJson(
 }
 
 /** Gemini 3+ aceita thinkingLevel; o 2.5 usa outro formato e recusaria o pedido. */
+/** Tempo-limite das chamadas ao Gemini. */
+export function geminiTimeout(cfg: AiConfig): number {
+  return cfg.geminiTimeoutMs ?? cfg.timeoutMs;
+}
+
 export function supportsThinkingLevel(model: string): boolean {
   const m = /^gemini-(\d+)/.exec(model);
   return m ? Number(m[1]) >= 3 : false;
@@ -214,7 +222,7 @@ async function geminiNote(userParts: unknown[], cfg: AiConfig): Promise<AiResult
     method: "POST",
     headers: { "x-goog-api-key": cfg.geminiApiKey!, "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  }, cfg.timeoutMs);
+  }, geminiTimeout(cfg));
 
   const candidate = (data.candidates as Array<Record<string, unknown>> | undefined)?.[0];
   if (!candidate) throw new AiError("gemini", "sem resposta (bloqueada ou vazia)");
@@ -362,7 +370,7 @@ export async function answerWithGemini(system: string, user: string, cfg: AiConf
         ...(supportsThinkingLevel(cfg.geminiModel) ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}),
       },
     }),
-  }, cfg.timeoutMs);
+  }, geminiTimeout(cfg));
   const candidate = (data.candidates as Array<Record<string, unknown>> | undefined)?.[0];
   if (!candidate) throw new AiError("gemini", "sem resposta (bloqueada ou vazia)");
   if (candidate.finishReason && candidate.finishReason !== "STOP" && candidate.finishReason !== "MAX_TOKENS") {

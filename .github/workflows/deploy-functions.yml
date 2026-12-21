@@ -13,7 +13,7 @@
 #     VAPID_SUBJECT          (ex.: mailto:voce@exemplo.com)
 #   Variables (opcionais):
 #     ALLOWED_ORIGINS        (ex.: https://usuario.github.io)
-#     GEMINI_MODEL, GROQ_TRANSCRIPTION_MODEL, GROQ_CHAT_MODEL, GROQ_VISION_MODEL, AI_TIMEOUT_MS, AI_DAILY_LIMIT
+#     GEMINI_MODEL, GROQ_TRANSCRIPTION_MODEL, GROQ_CHAT_MODEL, GROQ_VISION_MODEL, AI_TIMEOUT_MS, GEMINI_TIMEOUT_MS, AI_DAILY_LIMIT
 #
 # As chaves nunca aparecem no log: o GitHub mascara os secrets e elas vão
 # para o Supabase por arquivo temporário, não por argumento de linha de comando.
@@ -73,6 +73,7 @@ jobs:
           GROQ_CHAT_MODEL: ${{ vars.GROQ_CHAT_MODEL }}
           GROQ_VISION_MODEL: ${{ vars.GROQ_VISION_MODEL }}
           AI_TIMEOUT_MS: ${{ vars.AI_TIMEOUT_MS }}
+          GEMINI_TIMEOUT_MS: ${{ vars.GEMINI_TIMEOUT_MS }}
           AI_DAILY_LIMIT: ${{ vars.AI_DAILY_LIMIT }}
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -100,7 +101,7 @@ jobs:
           envfile="$(mktemp)"
           trap 'rm -f "$envfile"' EXIT
           for name in GEMINI_API_KEY GROQ_API_KEY ALLOWED_ORIGINS GEMINI_MODEL \
-                      GROQ_TRANSCRIPTION_MODEL GROQ_CHAT_MODEL GROQ_VISION_MODEL AI_TIMEOUT_MS AI_DAILY_LIMIT \
+                      GROQ_TRANSCRIPTION_MODEL GROQ_CHAT_MODEL GROQ_VISION_MODEL AI_TIMEOUT_MS GEMINI_TIMEOUT_MS AI_DAILY_LIMIT \
                       VAPID_PRIVATE_KEY VAPID_PUBLIC_KEY VAPID_SUBJECT CRON_SECRET; do
             value="${!name}"
             if [ -n "$value" ]; then printf '%s=%s\n' "$name" "$value" >> "$envfile"; fi
