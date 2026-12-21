@@ -17,7 +17,7 @@
  * GEMINI_MODEL, GROQ_TRANSCRIPTION_MODEL, GROQ_CHAT_MODEL, AI_TIMEOUT_MS, AI_DAILY_LIMIT.
  */
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { AllProvidersFailed, baseMime, MAX_TEXT_CHARS, structureAudio, structureText } from "../_shared/ai.ts";
+import { aiFirstOf, AllProvidersFailed, baseMime, MAX_TEXT_CHARS, structureAudio, structureText } from "../_shared/ai.ts";
 import { aiConfigFromEnv } from "../_shared/ai-env.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import { publishableKey } from "../_shared/supabase-keys.ts";
@@ -31,8 +31,6 @@ const STALE_PROCESSING_MS = 5 * 60 * 1000;
 const MIN_TEXT_CHARS = 10;
 
 const env = (name: string) => Deno.env.get(name) || undefined;
-
-const aiConfig = () => aiConfigFromEnv(env);
 
 const log = {
   error: (msg: string) => console.error(`[processar-registro] ${msg}`),
@@ -127,12 +125,15 @@ Deno.serve(async (req) => {
   }
 
   // --- IA --------------------------------------------------------------
+  // Qual IA tenta primeiro (Ajustes → IA). Consulta separada: sem a coluna, segue com o Gemini.
+  const { data: aiPref } = await supabase.from("profiles").select("ai_first").eq("id", userId).maybeSingle();
+  const aiCfg = { ...aiConfigFromEnv(env), first: aiFirstOf(aiPref?.ai_first) };
   let result;
   try {
     result =
       input.kind === "audio"
-        ? await structureAudio(input.audio, input.mime, aiConfig(), log)
-        : await structureText(input.text, aiConfig(), log);
+        ? await structureAudio(input.audio, input.mime, aiCfg, log)
+        : await structureText(input.text, aiCfg, log);
   } catch (err) {
     if (err instanceof AllProvidersFailed) {
       if (err.notConfigured) return fail(503, "IA não configurada.");

@@ -262,6 +262,7 @@ export function SettingsView() {
 
       <MenuGroup title="App">
         {[
+          <MenuRow key="ai" ico="✨" label="Testar a IA (Gemini e Groq)" hint="E escolher qual tenta primeiro" href="/ajustes/ia/" />,
           installable ? (
             <MenuRow
               key="install"

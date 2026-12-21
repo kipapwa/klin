@@ -29,6 +29,8 @@ export interface AiConfig {
   /** Modelo do Groq que enxerga imagens (leitura da foto do aparelho de pressão). */
   groqVisionModel?: string;
   timeoutMs: number;
+  /** Qual IA tenta primeiro (escolha da pessoa em Ajustes → IA). Padrão: Gemini. */
+  first?: Provider;
 }
 
 export interface AiResult {
@@ -414,6 +416,7 @@ export async function runChain<T>(cfg: AiConfig, log: Logger, calls: Record<Prov
   const chain: Array<[Provider, () => Promise<T>]> = [];
   if (cfg.geminiApiKey) chain.push(["gemini", calls.gemini]);
   if (cfg.groqApiKey) chain.push(["groq", calls.groq]);
+  if (cfg.first === "groq") chain.reverse();
   if (chain.length === 0) throw new AllProvidersFailed([], true);
 
   const errors: AiError[] = [];
@@ -429,4 +432,9 @@ export async function runChain<T>(cfg: AiConfig, log: Logger, calls: Record<Prov
     }
   }
   throw new AllProvidersFailed(errors, false);
+}
+
+/** Coluna profiles.ai_first → qual IA tenta primeiro. Sem a coluna (SQL não rodado) ou valor estranho: Gemini. */
+export function aiFirstOf(value: unknown): Provider {
+  return value === "groq" ? "groq" : "gemini";
 }

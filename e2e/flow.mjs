@@ -634,6 +634,38 @@ try {
   await page.screenshot({ path: `${shots}/10-ajustes.png`, fullPage: true });
   step("notificação de teste e privacidade na tela bloqueada");
 
+  // --- Ajustes → IA: testar cada IA sozinha e escolher qual tenta primeiro ---
+  state.aiTestReply = {
+    gemini: { ok: true, ms: 2300, modelo: "gemini-3.8-flash", titulo: "Cefaleia leve", resumo: "Dor de cabeça há 2 dias" },
+    groq: { ok: false, ms: 800, modelo: "openai/gpt-oss-120b", status: 429, erro: "HTTP 429 (rate_limit_exceeded)" },
+  };
+  await page.click("#tela >> text=Testar a IA (Gemini e Groq)");
+  await page.locator("#tela h1:has-text('IA: ordem e teste')").waitFor();
+  await page.locator("#tela [role=radio][aria-checked=true] >> text=Gemini").waitFor();
+  {
+    const cards = await page.locator("#tela section[aria-label^='Teste do']").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    if (cards.join() !== "Teste do Gemini,Teste do Groq") throw new Error("ordem dos cartões: " + cards.join());
+  }
+  await page.click("#tela >> text=Testar as duas");
+  await page.locator("#tela section[aria-label='Teste do Gemini'] >> text=✅ Funcionando").waitFor();
+  await page.locator("#tela section[aria-label='Teste do Gemini'] >> text=respondeu em 2,3 s").waitFor();
+  await page.locator("#tela section[aria-label='Teste do Groq'] >> text=❌ Não respondeu").waitFor();
+  await page.locator("#tela section[aria-label='Teste do Groq'] >> text=limite atingido ou ocupada").waitFor();
+  if ((state.aiTests ?? []).sort().join() !== "gemini,groq") throw new Error("teste das IAs não chamou as duas: " + state.aiTests);
+  await page.screenshot({ path: `${shots}/41-testar-ia.png`, fullPage: true });
+  await page.click("#tela [role=radio] >> text=Groq");
+  await page.locator("#tela [role=radio][aria-checked=true] >> text=Groq").waitFor();
+  await page.waitForFunction(() => document.querySelector("#tela section[aria-label^='Teste do']")?.getAttribute("aria-label") === "Teste do Groq");
+  await page.locator("#tela section[aria-label='Teste do Gemini'] >> text=Reserva: quando o Groq falha").waitFor();
+  for (let i = 0; i < 20 && state.profile.ai_first !== "groq"; i++) await page.waitForTimeout(100);
+  if (state.profile.ai_first !== "groq") throw new Error("ordem das IAs não salva");
+  await page.click("#tela [role=radio] >> text=Gemini");
+  for (let i = 0; i < 20 && state.profile.ai_first !== "gemini"; i++) await page.waitForTimeout(100);
+  if (state.profile.ai_first !== "gemini") throw new Error("ordem das IAs não voltou");
+  await page.click("#tela header a[aria-label='Voltar']");
+  await page.locator("#tela nav[aria-label='Notificações']").waitFor();
+  step("Ajustes → IA: testa cada IA sozinha (ok e falha) e escolhe qual tenta primeiro");
+
   // Push de verdade entregue ao Service Worker real (CDP), no formato do disparar-lembretes.
   const cdp = await ctx.newCDPSession(page);
   const registrationId = await new Promise((resolve) => {
@@ -1172,8 +1204,12 @@ try {
   await page.click("nav >> text=Ajustes");
   await page.locator("#tela nav[aria-label='Notificações'] >> text=Com o nome").waitFor(fast);
   await page.waitForSelector("header button[aria-label^='Lembretes']", fast);
+  await page.click("#tela >> text=Testar a IA (Gemini e Groq)");
+  await page.locator("#tela [role=radio][aria-checked=true] >> text=Gemini").waitFor(fast);
   await page.unroute("**/rest/v1/**");
-  step(`telas instantâneas: 9 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
+  step(`telas instantâneas: 10 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
+  await page.click("nav >> text=Ajustes");
+  await page.locator("#tela nav[aria-label='Notificações']").waitFor();
 
   await page.click("text=Sair da conta");
   await page.locator("dialog[role=alertdialog][open] >> text=Sair da conta?").waitFor();

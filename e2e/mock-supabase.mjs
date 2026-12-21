@@ -20,7 +20,7 @@ function advance(log) {
 
 export const state = {
   uploads: {}, records: [], meds: [], logs: [], calls: [], subs: [], analyses: [],
-  profile: { id: "11111111-1111-4111-8111-111111111111", timezone: "America/Sao_Paulo", notification_privacy: "discreet" },
+  profile: { id: "11111111-1111-4111-8111-111111111111", timezone: "America/Sao_Paulo", notification_privacy: "discreet", ai_first: "gemini" },
 };
 const H = 3_600_000;
 
@@ -304,6 +304,12 @@ export function startSupabase(port) {
     }
     if (p === "/functions/v1/analisar" && req.method === "POST") {
       const b = JSON.parse(raw);
+      if (b.ia) {
+        // "Testar a IA" (Ajustes → IA): resposta de cada IA vem de state.aiTestReply.
+        (state.aiTests ??= []).push(b.ia);
+        const r = state.aiTestReply?.[b.ia] ?? { ok: true, ms: 1500, modelo: "modelo-e2e", titulo: "Cefaleia leve", resumo: "Dor de cabeça há 2 dias" };
+        return send(res, 200, { ia: b.ia, ...r });
+      }
       state.analyses.push(b);
       return send(res, 200, {
         answer: ["Resumo de teste:", "- Você registrou as doses em dia.", "- Converse com seu médico na próxima consulta."].join("\n"),

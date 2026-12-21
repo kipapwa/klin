@@ -45,6 +45,15 @@ test("perfil criado pelo gatilho de cadastro", async () => {
   await assert.rejects(as(A, `insert into public.profiles (id) values ('${B}') on conflict do nothing`), "não cria perfil de outro");
 });
 
+test("perfil: ordem das IAs (Gemini por padrão; só gemini/groq; só a própria)", async () => {
+  assert.equal((await as(A, `select ai_first from public.profiles where id = '${A}'`)).rows[0].ai_first, "gemini");
+  await as(A, `update public.profiles set ai_first = 'groq' where id = '${A}'`);
+  assert.equal((await as(A, `select ai_first from public.profiles where id = '${A}'`)).rows[0].ai_first, "groq");
+  await assert.rejects(as(A, `update public.profiles set ai_first = 'openai' where id = '${A}'`), "valor fora da lista");
+  assert.equal((await as(A, `update public.profiles set ai_first = 'groq' where id = '${B}' returning id`)).rows.length, 0, "não muda a de outro");
+  await as(A, `update public.profiles set ai_first = 'gemini' where id = '${A}'`);
+});
+
 test("registros: isolamento entre usuários e busca", async () => {
   const { rows } = await as(A, `insert into public.medical_records (title, chief_complaint, severity, audio_path)
     values ('Dor de cabeça', 'cefaleia intensa há 3 dias', 'critical', '${A}/a.webm') returning id`);

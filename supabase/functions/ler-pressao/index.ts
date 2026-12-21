@@ -14,7 +14,7 @@
  * AI_DAILY_LIMIT).
  */
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { AllProvidersFailed } from "../_shared/ai.ts";
+import { aiFirstOf, AllProvidersFailed } from "../_shared/ai.ts";
 import { aiConfigFromEnv } from "../_shared/ai-env.ts";
 import { parseBpPhotoRequest, readBpPhoto } from "../_shared/bp-photo.ts";
 import { corsHeaders } from "../_shared/cors.ts";
@@ -62,8 +62,12 @@ Deno.serve(async (req) => {
   }
   if (!quotaOk) return reply(429, { error: "Limite diário de uso da IA atingido. Digite os números." });
 
+  // Qual IA tenta primeiro (Ajustes → IA). Consulta separada: sem a coluna, segue com o Gemini.
+  const { data: aiPref } = await supabase.from("profiles").select("ai_first").eq("id", userData.user.id).maybeSingle();
+  const aiCfg = { ...aiConfigFromEnv(env), first: aiFirstOf(aiPref?.ai_first) };
+
   try {
-    const result = await readBpPhoto(request, aiConfigFromEnv(env), log);
+    const result = await readBpPhoto(request, aiCfg, log);
     // Log sem os números (dado de saúde): só se leu e qual IA.
     log.info(`ok leu=${result.reading ? "sim" : "nao"} foto=${request.image.length} ia=${result.provider}`);
     return reply(200, { reading: result.reading, provider: result.provider });

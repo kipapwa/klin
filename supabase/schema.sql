@@ -85,6 +85,11 @@ create table if not exists public.profiles (
   updated_at            timestamptz not null default now()
 );
 
+-- Qual IA tenta primeiro (Ajustes → IA); a outra fica de reserva.
+alter table public.profiles add column if not exists ai_first text not null default 'gemini';
+alter table public.profiles drop constraint if exists profiles_ai_first_chk;
+alter table public.profiles add constraint profiles_ai_first_chk check (ai_first in ('gemini', 'groq'));
+
 drop trigger if exists profiles_set_updated_at on public.profiles;
 create trigger profiles_set_updated_at
   before update on public.profiles
