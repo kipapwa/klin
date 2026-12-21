@@ -5,10 +5,12 @@ import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register"
 import { ConfirmProvider } from "@/components/ui/confirm";
 import { NavTransition } from "@/components/nav-transition";
 import { NoZoom } from "@/components/no-zoom";
+import { AppIntro } from "@/components/app-intro";
 import { Suspense } from "react";
 import { contentSecurityPolicy } from "@/lib/csp";
 import { NAV_POP_SCRIPT } from "@/lib/nav-pop-script";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
+import { INTRO_BOOT_SCRIPT } from "@/lib/intro";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -59,8 +61,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <meta httpEquiv="Content-Security-Policy" content={contentSecurityPolicy} />
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: NAV_POP_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INTRO_BOOT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
+        {/* Abertura animada: só ao abrir o app (uma vez por sessão). */}
+        <AppIntro />
         <SessionProvider>
           <ConfirmProvider>
             {/* #tela: o que a transição entre telas copia e anima. */}

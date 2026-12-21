@@ -129,8 +129,16 @@ const BASE = "http://localhost:3210"; // WebAuthn não aceita IP como domínio
 
 try {
   await page.goto(BASE + "/");
+  // Abertura animada: logo + nome ao abrir; some sozinha e não volta ao recarregar.
+  await page.locator("#abertura .abertura-nome:has-text('Klin')").waitFor({ state: "visible", timeout: 1000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${shots}/0-abertura.png` });
+  await page.waitForFunction(() => getComputedStyle(document.getElementById("abertura")).visibility === "hidden", null, { timeout: 2500 });
   await page.waitForURL("**/entrar/");
-  step("sem sessão redireciona para /entrar/");
+  await page.reload();
+  await page.locator("#email").waitFor();
+  if ((await page.evaluate(() => getComputedStyle(document.getElementById("abertura")).display)) !== "none") throw new Error("abertura repetiu ao recarregar");
+  step("abertura animada ao abrir (some em ~1,2 s, não repete ao recarregar); sem sessão redireciona para /entrar/");
   await page.screenshot({ path: `${shots}/1-login.png` });
 
   await page.fill("#email", "teste@exemplo.com");
