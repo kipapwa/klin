@@ -332,6 +332,11 @@ test("exames: só do dono, arquivos na pasta do dono e bucket privado", async ()
   await assert.rejects(as(A, `insert into public.exams (kind, title, exam_date, files) values ('festa', 'x', '2026-12-10', '${file(A)}')`), "tipo inválido");
   await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('  ', '2026-12-10', '${file(A)}')`), "título vazio");
   await assert.rejects(as(B, `insert into public.exams (user_id, title, exam_date, files) values ('${A}', 'x', '2026-12-10', '${file(A)}')`), "B grava em nome de A");
+  // Resumo da IA: até 4000 caracteres.
+  await as(A, `update public.exams set ai_summary = 'Hemograma normal.' where id = '${rows[0].id}'`);
+  await assert.rejects(as(A, `update public.exams set ai_summary = repeat('x', 4001) where id = '${rows[0].id}'`), "resumo grande demais");
+  await as(A, `update public.exams set content_md = '## Hemograma' where id = '${rows[0].id}'`);
+  await assert.rejects(as(A, `update public.exams set content_md = repeat('x', 60001) where id = '${rows[0].id}'`), "texto grande demais");
 
   assert.equal((await db.query("select public from storage.buckets where id = 'exames'")).rows[0].public, false);
   assert.equal((await as(A, `insert into storage.objects (bucket_id, name) values ('exames', '${A}/e1/1-a.pdf') returning id`)).rows.length, 1);

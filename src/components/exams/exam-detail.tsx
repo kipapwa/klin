@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/ui/confirm";
 import { PencilIcon } from "@/components/ui/icons";
+import { Markdown } from "@/components/ui/markdown";
 import { Spinner } from "@/components/ui/spinner";
 import { useScreen } from "@/hooks/use-screen";
 import { EXAM_KIND_ICON, EXAM_KIND_LABEL, examDateLabel, isImage, sizeLabel, type Exam, type ExamFile } from "@/lib/exam";
@@ -25,6 +26,38 @@ function saveBlob(blob: Blob, name: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** O exame transcrito pela IA: fechado por padrão (pode ser longo), com "Copiar texto". */
+function ExamText({ source }: { source: string }) {
+  const [copied, setCopied] = useState<"ok" | "fail" | null>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(source);
+      setCopied("ok");
+    } catch {
+      setCopied("fail");
+    }
+  }
+  return (
+    <details className="group rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+      <summary className="cursor-pointer font-semibold">📝 Exame em texto</summary>
+      <div className="mt-3">
+        <Markdown source={source} />
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <button type="button" className={button} onClick={() => void copy()}>
+          Copiar texto
+        </button>
+        {copied ? (
+          <span role="status" className="text-xs text-zinc-500">
+            {copied === "ok" ? "Copiado ✓" : "Não deu para copiar neste aparelho."}
+          </span>
+        ) : null}
+      </div>
+      <p className="mt-2 text-[11px] text-zinc-500">Transcrito pela IA a partir dos arquivos: pode ter erros. Na dúvida, confira o original abaixo.</p>
+    </details>
+  );
 }
 
 /** Foto do resultado na tela: baixada pelo app (CSP só aceita imagem local/blob). */
@@ -180,6 +213,15 @@ export function ExamDetail() {
           </div>
         ) : null}
       </section>
+
+      {e.ai_summary ? (
+        <section aria-label="Resumo da IA" className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/40">
+          <h2 className="text-sm font-semibold">✨ Resumo da IA</h2>
+          <p className="mt-1.5 whitespace-pre-line break-words text-sm">{e.ai_summary}</p>
+          <p className="mt-2 text-[11px] text-zinc-500">Não substitui a avaliação do seu médico.</p>
+        </section>
+      ) : null}
+      {e.content_md ? <ExamText source={e.content_md} /> : null}
 
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">{e.files.length === 1 ? "Arquivo" : `Arquivos (${e.files.length})`}</h2>

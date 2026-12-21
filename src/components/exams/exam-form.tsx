@@ -2,11 +2,13 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Markdown } from "@/components/ui/markdown";
 import { Spinner } from "@/components/ui/spinner";
 import { useScreen } from "@/hooks/use-screen";
 import { dayOf, type Appointment } from "@/lib/appointment";
 import { getAppointment } from "@/lib/appointments";
 import {
+  applyReading,
   cleanFileName,
   EXAM_ACCEPT,
   EXAM_KIND_HINT,
@@ -23,7 +25,8 @@ import {
   type ExamFile,
   type ExamFormValues,
 } from "@/lib/exam";
-import { getExam, saveExam } from "@/lib/exams";
+import { readExamWithAi } from "@/lib/exam-ai";
+import { getExam, listItem, saveExam } from "@/lib/exams";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { UserFacingError } from "@/lib/records";
 import { readScreen, writeScreen } from "@/lib/screen-cache";
@@ -37,11 +40,20 @@ const pick =
 const today = () => dayOf(Date.now());
 
 function blank(): ExamFormValues {
-  return { kind: "lab", title: "", date: today(), place: "", notes: "" };
+  return { kind: "lab", title: "", date: today(), place: "", notes: "", summary: "" };
 }
 
 function toValues(e: Exam): ExamFormValues {
-  return { kind: e.kind, title: e.title, date: e.exam_date, place: e.place ?? "", notes: e.notes ?? "" };
+  return {
+    kind: e.kind,
+    title: e.title,
+    date: e.exam_date,
+    place: e.place ?? "",
+    notes: e.notes ?? "",
+    summary: e.ai_summary ?? "",
+    // Sem o texto carregado (veio da lista guardada): undefined = não mexe no que está salvo.
+    markdown: e.content_md === undefined ? undefined : (e.content_md ?? ""),
+  };
 }
 
 /** "Guardar o resultado" de um exame da Agenda: nome, dia (se já passou) e local. */
@@ -77,7 +89,8 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const camera = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
-  const busy = progress !== null;
+  const [ai, setAi] = useState<{ state: "idle" | "reading" | "done" | "error"; message?: string }>({ state: "idle" });
+  const busy = progress !== null || ai.state === "reading";
   const changed = JSON.stringify(values) !== JSON.stringify(initial) || add.length > 0 || keep.length !== (exam?.files.length ?? 0);
   useLeaveGuard(changed && !busy ? "O exame ainda não foi salvo." : null);
   const set = <K extends keyof ExamFormValues>(key: K, value: ExamFormValues[K]) => setValues((v) => ({ ...v, [key]: value }));
@@ -92,6 +105,21 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
     // Nome do exame sugerido pelo primeiro arquivo, se ainda vazio (ex.: "hemograma.pdf" → "hemograma").
     if (!values.title.trim() && ok[0] && examMime(ok[0]) === "application/pdf") {
       set("title", cleanFileName(ok[0].name).replace(/\.[^.]*$/, "").replace(/[_-]+/g, " ").trim().slice(0, EXAM_LIMITS.title));
+    }
+  }
+
+  async function fillWithAi() {
+    setAi({ state: "reading" });
+    try {
+      const { reading, skipped } = await readExamWithAi({ keep, add });
+      setValues((v) => applyReading(v, reading, today()));
+      setErrors((er) => ({ ...er, title: undefined, date: undefined }));
+      setAi({
+        state: "done",
+        message: `A IA preencheu os campos e transcreveu o exame. Confira antes de salvar.${skipped ? ` ${skipped === 1 ? "Uma foto não abriu" : `${skipped} fotos não abriram`} neste aparelho e ficou de fora da leitura.` : ""}`,
+      });
+    } catch (err) {
+      setAi({ state: "error", message: err instanceof UserFacingError ? err.message : "A IA não conseguiu ler o exame. Tente de novo." });
     }
   }
 
@@ -116,7 +144,7 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
       });
       // Lista e detalhe já com o novo (tela instantânea).
       const list = readScreen<Exam[]>("exames") ?? [];
-      writeScreen("exames", [saved, ...list.filter((x) => x.id !== saved.id)]);
+      writeScreen("exames", [listItem(saved), ...list.filter((x) => x.id !== saved.id)]);
       writeScreen(`exame:${saved.id}`, saved);
       router.replace(`/exames/detalhe/?id=${saved.id}`);
     } catch (err) {
@@ -166,6 +194,32 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
           <p className="text-xs text-zinc-500">Resultado em papel com várias páginas: tire uma foto de cada página.</p>
         )}
         {errors.files ? <span role="alert" className="text-xs text-red-700 dark:text-red-400">{errors.files}</span> : null}
+        {keep.length + add.length ? (
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void fillWithAi()}
+              className="flex items-center justify-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-3 text-sm font-semibold text-teal-900 hover:bg-teal-100 disabled:opacity-60 dark:border-teal-900 dark:bg-teal-950 dark:text-teal-100"
+            >
+              <span aria-hidden>✨</span> {ai.state === "reading" ? "Lendo o exame… (pode levar até 1 minuto)" : "Preencher com a IA"}
+            </button>
+            {ai.state === "done" ? (
+              <p role="status" className="text-xs text-teal-800 dark:text-teal-300">
+                {ai.message}
+              </p>
+            ) : ai.state === "error" ? (
+              <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+                {ai.message}
+              </p>
+            ) : (
+              <p className="text-[11px] text-zinc-500">
+                A IA lê o documento, preenche tipo, nome, data e local, resume o resultado e transcreve o exame em texto. Os arquivos vão para a IA
+                (Gemini; Groq se forem fotos) e não ficam guardados lá.
+              </p>
+            )}
+          </div>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -226,6 +280,31 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
           onChange={(e) => set("notes", e.target.value)}
         />
       </label>
+
+      {values.summary || values.markdown ? (
+        <section aria-label="Lido pela IA" className="flex flex-col gap-2 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/40">
+          <div className="flex items-center gap-2">
+            <h2 className="flex-1 text-sm font-semibold">✨ Lido pela IA</h2>
+            <button
+              type="button"
+              className="rounded-lg px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-white dark:text-zinc-300 dark:hover:bg-zinc-900"
+              onClick={() => setValues((v) => ({ ...v, summary: "", markdown: "" }))}
+            >
+              Descartar
+            </button>
+          </div>
+          {values.summary ? <p className="whitespace-pre-line break-words text-sm">{values.summary}</p> : null}
+          {values.markdown ? (
+            <details className="rounded-xl bg-white p-3 dark:bg-zinc-900">
+              <summary className="cursor-pointer text-sm font-semibold text-teal-800 dark:text-teal-200">Ver o exame em texto</summary>
+              <div className="mt-3">
+                <Markdown source={values.markdown} />
+              </div>
+            </details>
+          ) : null}
+          <p className="text-[11px] text-zinc-500">Feito pela IA a partir do documento: pode ter erros. O original continua nos arquivos.</p>
+        </section>
+      ) : null}
 
       {saveError ? (
         <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">

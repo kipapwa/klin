@@ -8,7 +8,9 @@ import { getSupabase } from "./supabase";
 import { isNetworkFailure, UserFacingError } from "./records";
 
 const BUCKET = "exames";
-const COLUMNS = "id, kind, title, exam_date, place, notes, files, created_at";
+/** Lista: sem content_md (o texto do exame é grande e iria inteiro para o guardado da tela). */
+const COLUMNS = "id, kind, title, exam_date, place, notes, ai_summary, files, created_at";
+const DETAIL_COLUMNS = `${COLUMNS}, content_md`;
 /** Fotos maiores que isso são reduzidas (lado maior 2400 px): o texto do laudo continua legível. */
 const SHRINK_ABOVE = 1.5 * 1024 * 1024;
 
@@ -23,7 +25,7 @@ export async function listExams(): Promise<Exam[]> {
 }
 
 export async function getExam(id: string): Promise<Exam | null> {
-  const { data, error } = await getSupabase().from("exams").select(COLUMNS).eq("id", id).maybeSingle();
+  const { data, error } = await getSupabase().from("exams").select(DETAIL_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw fail("carregar o exame", error);
   return (data as Exam | null) ?? null;
 }
@@ -84,7 +86,7 @@ export async function saveExam({ id, input, keep, previous = [], add, onProgress
 
     const row = { ...input, files: [...keep, ...uploaded] };
     const q = id ? supabase.from("exams").update(row).eq("id", id) : supabase.from("exams").insert({ id: examId, ...row });
-    const { data, error } = await q.select(COLUMNS).single();
+    const { data, error } = await q.select(DETAIL_COLUMNS).single();
     if (error || !data) throw fail("salvar o exame", error);
 
     const kept = new Set(keep.map((f) => f.path));
@@ -117,4 +119,11 @@ export async function signedExamUrl(path: string): Promise<string> {
   const { data, error } = await getSupabase().storage.from(BUCKET).createSignedUrl(path, 300);
   if (error || !data) throw isNetworkFailure(error) ? offline() : new UserFacingError("Não foi possível abrir o arquivo.");
   return data.signedUrl;
+}
+
+/** Item da lista guardada: o exame sem o texto inteiro. */
+export function listItem(e: Exam): Exam {
+  const { content_md: _omit, ...rest } = e;
+  void _omit;
+  return rest;
 }

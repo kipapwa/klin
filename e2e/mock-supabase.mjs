@@ -322,6 +322,12 @@ export function startSupabase(port) {
       (state.bpPhotos ??= []).push({ mime: b.mime, size: b.image?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(b.image ?? "") });
       return send(res, 200, { reading: state.bpPhotoReply ?? null, provider: "gemini" });
     }
+    if (p === "/functions/v1/ler-exame" && req.method === "POST") {
+      // "Preencher com a IA" no cadastro do exame: resposta de state.examAiReply.
+      const b = JSON.parse(raw);
+      (state.examAi ??= []).push((b.files ?? []).map((f) => ({ mime: f.mime, size: f.data?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(f.data ?? "") })));
+      return send(res, 200, { reading: state.examAiReply ?? null, provider: "gemini" });
+    }
     if (p === "/functions/v1/testar-notificacao") {
       return state.subs.length
         ? send(res, 200, { sent: state.subs.length, removed: 0 })

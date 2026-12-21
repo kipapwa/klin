@@ -20,6 +20,10 @@ export interface Exam {
   exam_date: string; // AAAA-MM-DD
   place: string | null;
   notes: string | null;
+  /** Resumo feito pela IA a partir do documento (conferido pela pessoa). */
+  ai_summary: string | null;
+  /** Documento transcrito pela IA (Markdown). Só vem no detalhe (a lista não traz, por ser grande). */
+  content_md?: string | null;
   files: ExamFile[];
   created_at: string;
 }
@@ -46,7 +50,7 @@ export const EXAM_KIND_ICON: Record<ExamKind, string> = {
   other: "📄",
 };
 
-export const EXAM_LIMITS = { title: 120, place: 200, notes: 2000, files: 20, fileBytes: 20 * 1024 * 1024 } as const;
+export const EXAM_LIMITS = { title: 120, place: 200, notes: 2000, summary: 4000, markdown: 60000, files: 20, fileBytes: 20 * 1024 * 1024 } as const;
 export const EXAM_MIMES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
 /** Para o seletor de arquivos (inclui extensões: alguns celulares mandam HEIC sem tipo). */
 export const EXAM_ACCEPT = "application/pdf,image/*,.pdf,.heic,.heif";
@@ -84,6 +88,10 @@ export interface ExamFormValues {
   date: string;
   place: string;
   notes: string;
+  /** Resumo da IA ("" = sem resumo). */
+  summary: string;
+  /** Texto do exame em Markdown ("" = sem; undefined = ainda não carregado, não mexe no salvo). */
+  markdown?: string;
 }
 
 export interface ExamInput {
@@ -92,6 +100,8 @@ export interface ExamInput {
   exam_date: string;
   place: string | null;
   notes: string | null;
+  ai_summary: string | null;
+  content_md?: string | null;
 }
 
 export type ExamErrors = Partial<Record<"title" | "date" | "files", string>>;
@@ -116,6 +126,8 @@ export function validateExam(v: ExamFormValues, fileCount: number, today: string
       exam_date: v.date,
       place: v.place.trim().slice(0, EXAM_LIMITS.place) || null,
       notes: v.notes.trim().slice(0, EXAM_LIMITS.notes) || null,
+      ai_summary: v.summary.trim().slice(0, EXAM_LIMITS.summary) || null,
+      ...(v.markdown === undefined ? {} : { content_md: v.markdown.trim().slice(0, EXAM_LIMITS.markdown) || null }),
     },
   };
 }
@@ -140,12 +152,12 @@ export function groupByYear<T extends Pick<Exam, "exam_date" | "created_at">>(li
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Busca no aparelho: nome, local, anotações e nome dos arquivos, sem acento; e filtro por tipo. */
-export function filterExams<T extends Pick<Exam, "kind" | "title" | "place" | "notes" | "files">>(list: T[], query: string, kind: ExamKind | null): T[] {
+export function filterExams<T extends Pick<Exam, "kind" | "title" | "place" | "notes" | "files"> & { ai_summary?: string | null }>(list: T[], query: string, kind: ExamKind | null): T[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   return list.filter((e) => {
     if (kind && e.kind !== kind) return false;
     if (!words.length) return true;
-    const text = fold([e.title, e.place ?? "", e.notes ?? "", ...e.files.map((f) => f.name)].join(" "));
+    const text = fold([e.title, e.place ?? "", e.notes ?? "", e.ai_summary ?? "", ...e.files.map((f) => f.name)].join(" "));
     return words.every((w) => text.includes(w));
   });
 }
@@ -153,4 +165,42 @@ export function filterExams<T extends Pick<Exam, "kind" | "title" | "place" | "n
 /** "10/12/2026". */
 export function examDateLabel(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
+}
+
+/** O que a IA leu do documento (função ler-exame). */
+export interface ExamReading {
+  kind: ExamKind;
+  title: string;
+  exam_date: string | null;
+  place: string | null;
+  summary: string | null;
+  highlights: string[];
+  markdown: string | null;
+}
+
+/** Título da lista de valores fora da referência dentro do resumo guardado. */
+export const OUT_OF_RANGE_HEADING = "Fora da referência:";
+
+/** Resumo + valores fora da referência → texto guardado em ai_summary. */
+export function summaryText(r: Pick<ExamReading, "summary" | "highlights">): string {
+  const parts = [r.summary?.trim() ?? ""];
+  if (r.highlights.length) parts.push([OUT_OF_RANGE_HEADING, ...r.highlights.map((h) => `• ${h}`)].join("\n"));
+  return parts.filter(Boolean).join("\n\n").slice(0, EXAM_LIMITS.summary);
+}
+
+/**
+ * Preenche o formulário com a leitura da IA: tipo, nome, data (só se não for
+ * futura), local e resumo. As anotações da pessoa ficam como estão; local
+ * vazio da IA não apaga o que já havia.
+ */
+export function applyReading(v: ExamFormValues, r: ExamReading, today: string): ExamFormValues {
+  return {
+    ...v,
+    kind: EXAM_KIND_ORDER.includes(r.kind) ? r.kind : v.kind,
+    title: r.title.slice(0, EXAM_LIMITS.title) || v.title,
+    date: r.exam_date && r.exam_date <= today && r.exam_date >= "1900-01-01" ? r.exam_date : v.date,
+    place: r.place ? r.place.slice(0, EXAM_LIMITS.place) : v.place,
+    summary: summaryText(r),
+    markdown: (r.markdown ?? "").slice(0, EXAM_LIMITS.markdown),
+  };
 }

@@ -823,6 +823,15 @@ create table if not exists public.exams (
   constraint exams_files_chk check (public.exam_files_ok(files, user_id))
 );
 
+-- Resumo feito pela IA a partir do documento ("Preencher com a IA"); a pessoa confere antes de salvar.
+alter table public.exams add column if not exists ai_summary text;
+alter table public.exams drop constraint if exists exams_ai_summary_chk;
+alter table public.exams add constraint exams_ai_summary_chk check (char_length(ai_summary) <= 4000);
+-- O documento transcrito pela IA em Markdown (sem dados de identificação); o original continua nos arquivos.
+alter table public.exams add column if not exists content_md text;
+alter table public.exams drop constraint if exists exams_content_md_chk;
+alter table public.exams add constraint exams_content_md_chk check (char_length(content_md) <= 60000);
+
 create index if not exists exams_user_date_idx on public.exams (user_id, exam_date desc);
 
 drop trigger if exists exams_set_updated_at on public.exams;

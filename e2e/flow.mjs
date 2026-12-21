@@ -1044,7 +1044,32 @@ try {
   await page.click("#tela button:has-text('Salvar')");
   await page.locator("#tela [role=alert] >> text=não pode ser no futuro").waitFor();
   await page.fill("#exam-date", ymdLocal(new Date(Date.now() - 3 * 86_400_000)));
-  await page.fill("#exam-place", "Laboratório Central");
+  // "Preencher com a IA": tipo, nome, data, local, resumo e o exame em Markdown.
+  await page.fill("#exam-date", ymdLocal(new Date()));
+  await page.fill("#exam-title", "pdf");
+  await page.click("#tela button[role=radio]:has-text('Coração')");
+  state.examAiReply = {
+    kind: "lab",
+    title: "Hemograma completo",
+    exam_date: ymdLocal(new Date(Date.now() - 3 * 86_400_000)),
+    place: "Laboratório Central",
+    summary: "Hemograma dentro da referência. A glicose veio um pouco acima.",
+    highlights: ["Glicose: 112 mg/dL (referência: 70 a 99) — acima"],
+    markdown: "## Hemograma\n\n| Exame | Resultado | Unidade | Referência |\n|---|---|---|---|\n| Hemoglobina | 14,2 | g/dL | 12 a 16 |\n| Glicose | **112** | mg/dL | 70 a 99 |\n\nMaterial: sangue.",
+  };
+  await page.click("#tela button:has-text('Preencher com a IA')");
+  await page.locator("#tela [role=status] >> text=A IA preencheu os campos").waitFor();
+  {
+    const got = [await page.inputValue("#exam-title"), await page.inputValue("#exam-date"), await page.inputValue("#exam-place")].join(" | ");
+    const want = ["Hemograma completo", state.examAiReply.exam_date, "Laboratório Central"].join(" | ");
+    if (got !== want) throw new Error(`IA não preencheu: ${got}`);
+    if ((await page.getAttribute("#tela button[role=radio]:has-text('Laboratório')", "aria-checked")) !== "true") throw new Error("IA não escolheu o tipo");
+    const sent = state.examAi?.[0] ?? [];
+    if (sent.length !== 2 || sent[0].mime !== "application/pdf" || sent[1].mime !== "image/jpeg" || !sent.every((x) => x.base64)) throw new Error("arquivos mandados à IA errados: " + JSON.stringify(sent));
+  }
+  await page.locator("#tela [aria-label='Lido pela IA'] >> text=• Glicose: 112 mg/dL").waitFor();
+  await page.click("#tela >> text=Ver o exame em texto");
+  await page.locator("#tela [aria-label='Lido pela IA'] table td >> text=Hemoglobina").waitFor();
   await page.screenshot({ path: `${shots}/38-exame-novo.png`, fullPage: true });
   await page.click("#tela button:has-text('Salvar')");
   await page.waitForURL("**/exames/detalhe/?id=*");
@@ -1055,6 +1080,10 @@ try {
   const [examPdf, examPhoto] = exam.files;
   if (examPdf.name !== "Hemograma_completo.pdf" || examPdf.mime !== "application/pdf" || !state.examFiles[examPdf.path]?.data.equals(examPdfBytes)) throw new Error("PDF enviado errado");
   if (!examPhoto.mime.startsWith("image/") || !state.examFiles[examPhoto.path]) throw new Error("foto não enviada");
+  if (!exam.ai_summary?.includes("Fora da referência:\n• Glicose") || !exam.content_md?.startsWith("## Hemograma")) throw new Error("leitura da IA não salva: " + JSON.stringify(exam));
+  await page.locator("#tela [aria-label='Resumo da IA'] >> text=A glicose veio um pouco acima").waitFor();
+  await page.click("#tela summary:has-text('Exame em texto')");
+  await page.locator("#tela table td >> text=Hemoglobina").waitFor();
   await page.waitForFunction(() => {
     const img = document.querySelector("#tela img[alt='pagina-2.png']");
     return img && img.complete && img.naturalWidth > 0;
@@ -1091,7 +1120,7 @@ try {
   await page.locator("#tela >> text=Nenhum exame encontrado").waitFor();
   await page.click("#tela [aria-label='Tipo de exame'] >> text=Todos");
   await page.screenshot({ path: `${shots}/40-exames.png` });
-  step("exames: PDF + foto enviados (bytes conferidos), recusa .docx e data futura, foto na tela, baixar, abrir, editar e buscar");
+  step("exames: PDF + foto enviados (bytes conferidos), recusa .docx e data futura, IA preenche e transcreve em Markdown, foto na tela, baixar, abrir, editar e buscar");
 
   // Exame da Agenda que já passou: "Guardar o resultado" abre o formulário preenchido.
   const pastExam = { id: crypto.randomUUID(), kind: "exam", title: "Raio-X do tórax", scheduled_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), location: "Clínica Sol", notes: null, questions: null, record_id: null, remind: false };
