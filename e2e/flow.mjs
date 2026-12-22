@@ -118,6 +118,18 @@ page.on("dialog", (d) => {
   void d.dismiss();
 });
 /** Responde a caixa de confirmação do próprio app. */
+/** Menu: Pressão e Exames ficam na aba Saúde (seletor no topo); Ajustes, na engrenagem do cabeçalho. */
+async function openTab(name) {
+  if (name === "Pressão" || name === "Exames") {
+    await page.click("nav[aria-label='Navegação principal'] >> text=Saúde");
+    await page.click(`#tela nav[aria-label='Saúde'] >> text=${name}`);
+  } else if (name === "Ajustes") {
+    await page.click("#tela header a[aria-label='Ajustes']");
+  } else {
+    await page.click(`nav[aria-label='Navegação principal'] >> text=${name}`);
+  }
+}
+
 async function answerConfirm(button) {
   const box = page.locator("dialog[role=alertdialog][open]");
   await box.waitFor();
@@ -838,7 +850,7 @@ try {
     { id: crypto.randomUUID(), measured_at: daysAgo(2), systolic: 150, diastolic: 95, pulse: 80, note: null },
     { id: crypto.randomUUID(), measured_at: daysAgo(5), systolic: 135, diastolic: 88, pulse: null, note: "após o café" },
   ];
-  await page.click("nav >> text=Pressão");
+  await openTab("Pressão");
   await page.locator("#tela >> text=Nova medição").waitFor();
   // Botão do meio do menu: na Pressão, leva ao campo da máxima.
   await page.click("#tela nav button[aria-label='Nova medição']");
@@ -1056,7 +1068,7 @@ try {
   const fsx = await import("node:fs");
   const examPdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n% hemoglobina 14,2 g/dL\n%%EOF\n");
   const pagePhoto = { name: "pagina-2.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 400 } }) };
-  await page.click("nav >> text=Exames");
+  await openTab("Exames");
   await page.locator("#tela >> text=Nenhum exame guardado").waitFor();
   await page.click("a[aria-label='Guardar exame']");
   await page.locator("#tela h1:has-text('Guardar exame')").waitFor();
@@ -1170,7 +1182,7 @@ try {
   if (state.exams[0].files.length !== 1 || state.exams[0].kind !== "imaging") throw new Error("edição do exame não salvou: " + JSON.stringify(state.exams[0]));
   if (!state.examRemoved?.includes(examPhoto.path) || state.examFiles[examPhoto.path]) throw new Error("arquivo tirado não foi apagado do Storage");
 
-  await page.click("nav >> text=Exames");
+  await openTab("Exames");
   await page.locator(`#tela [aria-label='Exames de ${new Date(Date.now() - 3 * 86_400_000).getFullYear()}'] >> text=Hemograma completo`).waitFor();
   await page.fill("#exam-search", "laboratorio central");
   await page.locator("#tela >> text=Hemograma completo").waitFor();
@@ -1249,7 +1261,7 @@ try {
   }
   if (await page.locator("#tela [aria-label='Arquivos do exame']").count()) throw new Error("exame sem arquivo não deveria mostrar Arquivos");
   await page.locator("#tela summary:has-text('Exame em texto')").waitFor();
-  await page.click("nav >> text=Exames");
+  await openTab("Exames");
   await page.locator("#tela li >> text=Glicemia de jejum").waitFor();
   await page.locator("#tela li:has-text('Glicemia de jejum') >> text=Texto").waitFor();
   await page.click("#tela li >> text=Glicemia de jejum");
@@ -1341,20 +1353,20 @@ try {
   await page.waitForSelector("h1:has-text('Vitamina D')", fast);
   await page.click("text=Editar horários");
   await page.waitForFunction(() => document.querySelector("#name")?.value === "Vitamina D", null, fast);
-  await page.click("nav >> text=Pressão");
+  await openTab("Pressão");
   await page.waitForSelector("#tela [aria-label='Medições de pressão'] >> text=150/95", fast);
   await page.click("nav >> text=Agenda");
   await page.waitForSelector("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo", fast);
-  await page.click("nav >> text=Exames");
+  await openTab("Exames");
   await page.waitForSelector("#tela >> text=Nenhum exame guardado", fast);
-  await page.click("nav >> text=Ajustes");
+  await openTab("Ajustes");
   await page.locator("#tela nav[aria-label='Notificações'] >> text=Com o nome").waitFor(fast);
   await page.waitForSelector("header button[aria-label^='Lembretes']", fast);
   await page.click("#tela >> text=Testar a IA (Gemini e Groq)");
   await page.locator("#tela [role=radio][aria-checked=true] >> text=Gemini").waitFor(fast);
   await page.unroute("**/rest/v1/**");
   step(`telas instantâneas: 10 telas abriram com o banco atrasado 4 s (total ${Date.now() - t0} ms)`);
-  await page.click("nav >> text=Ajustes");
+  await page.click("#tela header a[aria-label='Voltar']");
   await page.locator("#tela nav[aria-label='Notificações']").waitFor();
 
   await page.click("text=Sair da conta");

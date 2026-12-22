@@ -2,7 +2,8 @@
 
 import { GuardedLink as Link } from "@/components/ui/guarded-link";
 import { usePathname } from "next/navigation";
-import { CalendarIcon, FileIcon, HeartPulseIcon, MicIcon, PillIcon, PlusIcon, SettingsIcon, TimelineIcon } from "@/components/ui/icons";
+import { HEALTH_HREF, useLastHealth } from "@/components/health-switch";
+import { CalendarIcon, HeartPulseIcon, MicIcon, PillIcon, PlusIcon, TimelineIcon } from "@/components/ui/icons";
 
 const TABS = [
   {
@@ -12,11 +13,11 @@ const TABS = [
     match: (p: string) => p === "/" || p.startsWith("/registro") || p.startsWith("/gravar"),
   },
   { href: "/medicamentos/", label: "Remédios", Icon: PillIcon, match: (p: string) => p.startsWith("/medicamentos") },
-  { href: "/pressao/", label: "Pressão", Icon: HeartPulseIcon, match: (p: string) => p.startsWith("/pressao") },
-  { href: "/exames/", label: "Exames", Icon: FileIcon, match: (p: string) => p.startsWith("/exames") },
+  // Pressão e Exames: uma aba só, com o seletor no topo (abre a última usada).
+  { href: HEALTH_HREF.pressao, label: "Saúde", Icon: HeartPulseIcon, match: (p: string) => p.startsWith("/pressao") || p.startsWith("/exames") },
   { href: "/agenda/", label: "Agenda", Icon: CalendarIcon, match: (p: string) => p.startsWith("/agenda") },
-  { href: "/ajustes/", label: "Ajustes", Icon: SettingsIcon, match: (p: string) => p.startsWith("/ajustes") },
 ];
+// Ajustes fica na engrenagem do cabeçalho (AppShell): 4 abas + o botão do meio.
 
 type Tab = (typeof TABS)[number];
 
@@ -43,8 +44,9 @@ function focusNewReading() {
 const CENTER =
   "flex h-14 w-14 -translate-y-3 items-center justify-center rounded-full bg-teal-700 text-white shadow-lg shadow-teal-900/30 ring-4 ring-white transition hover:bg-teal-800 active:scale-95 dark:ring-zinc-950";
 
-function TabLink({ tab, pathname }: { tab: Tab; pathname: string }) {
-  const { href, label, Icon, match } = tab;
+function TabLink({ tab, pathname, href: hrefOverride }: { tab: Tab; pathname: string; href?: string }) {
+  const { label, Icon, match } = tab;
+  const href = hrefOverride ?? tab.href;
   const active = match(pathname);
   return (
     <li className="min-w-0 flex-1">
@@ -70,6 +72,7 @@ export function BottomNav() {
   const pathname = usePathname() ?? "/";
   const action = centerAction(pathname);
   const icon = action.record ? <MicIcon size={26} /> : <PlusIcon size={28} />;
+  const health = HEALTH_HREF[useLastHealth()];
   const half = Math.ceil(TABS.length / 2);
   return (
     <nav
@@ -80,7 +83,7 @@ export function BottomNav() {
         {TABS.slice(0, half).map((tab) => (
           <TabLink key={tab.href} tab={tab} pathname={pathname} />
         ))}
-        <li className="flex w-16 flex-none items-start justify-center">
+        <li className="flex w-20 flex-none items-start justify-center">
           {action.href ? (
             <Link href={action.href} aria-label={action.label} title={action.label} className={CENTER}>
               {icon}
@@ -92,7 +95,7 @@ export function BottomNav() {
           )}
         </li>
         {TABS.slice(half).map((tab) => (
-          <TabLink key={tab.href} tab={tab} pathname={pathname} />
+          <TabLink key={tab.href} tab={tab} pathname={pathname} href={tab.label === "Saúde" ? health : undefined} />
         ))}
       </ul>
     </nav>

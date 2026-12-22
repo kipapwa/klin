@@ -24,8 +24,11 @@ const PENDING_MAX_MS = 2000; // toque que não virou navegação (ex.: confirma�
 /** Profundidade de cada tela: maior = mais "dentro". Abas = 0. */
 function depthOf(path: string): number | null {
   const p = path.endsWith("/") ? path : `${path}/`;
-  if (p === "/" || p === "/medicamentos/" || p === "/pressao/" || p === "/exames/" || p === "/agenda/" || p === "/ajustes/") return 0;
-  if (p === "/exames/detalhe/" || p === "/ajustes/ia/") return 1;
+  if (p === "/" || p === "/medicamentos/" || p === "/pressao/" || p === "/exames/" || p === "/agenda/") return 0;
+  // Ajustes abre pela engrenagem do cabeçalho: entra por cima, como um detalhe.
+  if (p === "/ajustes/") return 1;
+  if (p === "/ajustes/ia/") return 2;
+  if (p === "/exames/detalhe/") return 1;
   if (p === "/exames/editar/") return 2;
   if (p === "/agenda/detalhe/") return 1;
   if (p === "/agenda/editar/") return 2;

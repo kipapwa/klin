@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Ajustes" };
 
 export default function SettingsPage() {
   return (
-    <AppShell>
+    <AppShell title="Ajustes" back="/">
       <SettingsView />
     </AppShell>
   );

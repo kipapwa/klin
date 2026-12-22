@@ -7,7 +7,8 @@ import { BottomNav } from "@/components/bottom-nav";
 import { LockGate } from "@/components/lock/lock-gate";
 import { OfflineSync } from "@/components/offline/offline-sync";
 import { NotificationBell } from "@/components/notifications/bell";
-import { ChevronLeftIcon, LogoMark } from "@/components/ui/icons";
+import { ChevronLeftIcon, LogoMark, SettingsIcon } from "@/components/ui/icons";
+import { usePathname } from "next/navigation";
 import { ICON_BUTTON } from "@/components/ui/sheet";
 
 /**
@@ -15,6 +16,7 @@ import { ICON_BUTTON } from "@/components/ui/sheet";
  * menu inferior. "Sair da conta" fica em Ajustes.
  */
 export function AppShell({ title, back, action, children }: { title?: string; back?: string; action?: ReactNode; children: ReactNode }) {
+  const inSettings = (usePathname() ?? "").startsWith("/ajustes");
   return (
     <RequireAuth>
       <LockGate>
@@ -32,6 +34,12 @@ export function AppShell({ title, back, action, children }: { title?: string; ba
             <span className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{title ?? "Klin"}</span>
             {action}
             <NotificationBell />
+            {/* Ajustes saiu do menu de baixo (menos apertado): engrenagem ao lado do sininho. */}
+            {inSettings ? null : (
+              <Link href="/ajustes/" className={ICON_BUTTON} aria-label="Ajustes" title="Ajustes">
+                <SettingsIcon size={20} />
+              </Link>
+            )}
           </div>
         </header>
         <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4">{children}</main>

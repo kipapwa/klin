@@ -147,7 +147,7 @@ export function SettingsView() {
 
   return (
     <div className="flex flex-col">
-      <h1 className="mb-3 text-2xl font-semibold tracking-tight">Ajustes</h1>
+      <h1 className="sr-only">Ajustes</h1>
 
       {notice ? (
         <p
