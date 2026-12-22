@@ -17,7 +17,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { aiFirstOf, AllProvidersFailed } from "../_shared/ai.ts";
 import { aiConfigFromEnv } from "../_shared/ai-env.ts";
 import { corsHeaders } from "../_shared/cors.ts";
-import { parseExamReadRequest, readExam } from "../_shared/exam-read.ts";
+import { parseExamReadPart, parseExamReadRequest, readExam } from "../_shared/exam-read.ts";
 import { publishableKey } from "../_shared/supabase-keys.ts";
 
 const env = (name: string) => Deno.env.get(name) || undefined;
@@ -41,6 +41,7 @@ Deno.serve(async (req) => {
     return reply(400, { error: "Pedido inválido." });
   }
   const files = parseExamReadRequest(body);
+  const part = parseExamReadPart(body);
   if (!files) return reply(400, { error: "Arquivos grandes demais para a IA (até 10 arquivos, ~10 MB no total)." });
 
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -70,10 +71,10 @@ Deno.serve(async (req) => {
   const aiCfg = { ...base, geminiTimeoutMs: Math.max(base.geminiTimeoutMs ?? 0, 110000), first: aiFirstOf(aiPref?.ai_first) };
 
   try {
-    const result = await readExam(files, aiCfg, log);
+    const result = await readExam(files, aiCfg, log, {}, part);
     // Log sem conteúdo (dado de saúde): só se leu, quantos arquivos, tamanho e qual IA.
     const size = files.reduce((n, f) => n + f.data.length, 0);
-    log.info(`ok leu=${result.reading ? "sim" : "nao"} arquivos=${files.length} tamanho=${size} ia=${result.provider}`);
+    log.info(`ok parte=${part} leu=${result.reading ? "sim" : "nao"} arquivos=${files.length} tamanho=${size} ia=${result.provider}`);
     return reply(200, { reading: result.reading, provider: result.provider });
   } catch (err) {
     if (err instanceof AllProvidersFailed) {

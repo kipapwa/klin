@@ -1,8 +1,10 @@
 /**
  * "Preencher com a IA" no cadastro do exame: junta os arquivos (os novos, do
  * aparelho, e os já guardados, baixados do Storage), reduz as fotos e manda à
- * função ler-exame. Gasta 1 da cota diária. Nada é salvo aqui: a pessoa
- * confere os campos e salva.
+ * função ler-exame em DOIS pedidos ao mesmo tempo: a "ficha" (tipo, nome,
+ * data, local, resumo; resposta curta, volta em segundos) e o "texto" (o exame
+ * transcrito em Markdown, a parte demorada). Gasta 2 da cota diária. Nada é
+ * salvo aqui: a pessoa confere os campos e salva.
  */
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { examMime, type ExamFile, type ExamReading } from "./exam";
@@ -29,8 +31,16 @@ async function toPart(blob: Blob, mime: string): Promise<{ mime: string; data: s
   }
 }
 
-/** `skipped` = fotos que não abriram neste aparelho e ficaram de fora da leitura. */
-export async function readExamWithAi({ keep, add }: { keep: ExamFile[]; add: File[] }): Promise<{ reading: ExamReading; skipped: number }> {
+export interface ExamAiRun {
+  /** Fotos que não abriram neste aparelho e ficaram de fora da leitura. */
+  skipped: number;
+  /** Tipo, nome, data, local e resumo (sem a transcrição). */
+  ficha: Promise<ExamReading>;
+  /** O exame transcrito em Markdown (null = a IA não transcreveu). */
+  texto: Promise<string | null>;
+}
+
+export async function readExamWithAi({ keep, add }: { keep: ExamFile[]; add: File[] }): Promise<ExamAiRun> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new UserFacingError(offlineMsg);
   const sources: Array<() => Promise<{ blob: Blob; mime: string }>> = [
     ...keep.map((f) => async () => ({ blob: await downloadExamFile(f.path), mime: f.mime })),
@@ -52,7 +62,21 @@ export async function readExamWithAi({ keep, add }: { keep: ExamFile[]; add: Fil
     throw new UserFacingError("Os arquivos são grandes demais para a IA (até ~10 MB). Tente com menos páginas.");
   }
 
-  const { data, error } = await getSupabase().functions.invoke<{ reading: ExamReading | null }>("ler-exame", { body: { files } });
+  const ficha = callReader(files, "ficha").then((reading) => {
+    if (!reading) {
+      throw new UserFacingError("A IA não conseguiu ler esse documento. Confira se é o resultado do exame, com as páginas inteiras e nítidas.");
+    }
+    return reading;
+  });
+  const texto = callReader(files, "texto").then((reading) => reading?.markdown ?? null);
+  // Quem só olha a ficha não deixa o erro do texto "solto" (e vice-versa).
+  ficha.catch(() => {});
+  texto.catch(() => {});
+  return { skipped, ficha, texto };
+}
+
+async function callReader(files: Array<{ mime: string; data: string }>, parte: "ficha" | "texto"): Promise<ExamReading | null> {
+  const { data, error } = await getSupabase().functions.invoke<{ reading: ExamReading | null }>("ler-exame", { body: { files, parte } });
   if (error) {
     let message = "A IA não conseguiu ler o exame. Tente de novo ou preencha à mão.";
     if (error instanceof FunctionsHttpError) {
@@ -67,8 +91,5 @@ export async function readExamWithAi({ keep, add }: { keep: ExamFile[]; add: Fil
     }
     throw new UserFacingError(message);
   }
-  if (!data?.reading) {
-    throw new UserFacingError("A IA não conseguiu ler esse documento. Confira se é o resultado do exame, com as páginas inteiras e nítidas.");
-  }
-  return { reading: data.reading, skipped };
+  return data?.reading ?? null;
 }

@@ -90,7 +90,12 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
   const camera = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const [ai, setAi] = useState<{ state: "idle" | "reading" | "done" | "error"; message?: string }>({ state: "idle" });
-  const busy = progress !== null || ai.state === "reading";
+  // A transcrição em texto chega depois da ficha; dá para conferir e salvar enquanto isso.
+  const [text, setText] = useState<"idle" | "reading" | "error">("idle");
+  const textRun = useRef<Promise<string | null> | null>(null);
+  const runId = useRef(0);
+  const [waitingText, setWaitingText] = useState(false);
+  const busy = progress !== null || ai.state === "reading" || waitingText;
   const changed = JSON.stringify(values) !== JSON.stringify(initial) || add.length > 0 || keep.length !== (exam?.files.length ?? 0);
   useLeaveGuard(changed && !busy ? "O exame ainda não foi salvo." : null);
   const set = <K extends keyof ExamFormValues>(key: K, value: ExamFormValues[K]) => setValues((v) => ({ ...v, [key]: value }));
@@ -113,23 +118,61 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
   }
 
   async function fillWithAi(files: File[] = add) {
+    const id = ++runId.current;
     setAi({ state: "reading" });
+    setText("idle");
+    textRun.current = null;
     try {
-      const { reading, skipped } = await readExamWithAi({ keep, add: files });
-      setValues((v) => applyReading(v, reading, today()));
+      const run = await readExamWithAi({ keep, add: files });
+      if (id !== runId.current) return;
+      // Texto: só entra depois da ficha (se a ficha falhar, ele é ignorado).
+      const texto = run.texto.then(async (md) => {
+        await run.ficha;
+        return md;
+      });
+      textRun.current = texto;
+      setText("reading");
+      texto.then(
+        (md) => {
+          if (id !== runId.current) return;
+          textRun.current = null;
+          if (md) setValues((v) => ({ ...v, markdown: md.slice(0, EXAM_LIMITS.markdown) }));
+          setText(md ? "idle" : "error");
+        },
+        () => {
+          if (id !== runId.current) return;
+          textRun.current = null;
+          setText("error");
+        },
+      );
+      const reading = await run.ficha;
+      if (id !== runId.current) return;
+      setValues((v) => ({ ...applyReading(v, reading, today()), markdown: v.markdown }));
       setErrors((er) => ({ ...er, title: undefined, date: undefined }));
       setAi({
         state: "done",
-        message: `A IA preencheu os campos e transcreveu o exame. Confira antes de salvar.${skipped ? ` ${skipped === 1 ? "Uma foto não abriu" : `${skipped} fotos não abriram`} neste aparelho e ficou de fora da leitura.` : ""}`,
+        message: `A IA preencheu os campos. Confira antes de salvar.${run.skipped ? ` ${run.skipped === 1 ? "Uma foto não abriu" : `${run.skipped} fotos não abriram`} neste aparelho e ficou de fora da leitura.` : ""}`,
       });
     } catch (err) {
+      if (id !== runId.current) return;
+      runId.current++;
+      textRun.current = null;
+      setText("idle");
       setAi({ state: "error", message: err instanceof UserFacingError ? err.message : "A IA não conseguiu ler o exame. Tente de novo." });
     }
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const result = validateExam(values, keep.length + add.length, today());
+    let current = values;
+    // Ainda transcrevendo: espera o texto para salvar junto (sem ele, salva o resto).
+    if (textRun.current) {
+      setWaitingText(true);
+      const md = await textRun.current.catch(() => null);
+      setWaitingText(false);
+      if (md) current = { ...current, markdown: md.slice(0, EXAM_LIMITS.markdown) };
+    }
+    const result = validateExam(current, keep.length + add.length, today());
     if ("errors" in result) {
       setErrors(result.errors);
       return;
@@ -211,6 +254,13 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
             {ai.state === "done" ? (
               <p role="status" className="text-xs text-teal-800 dark:text-teal-300">
                 {ai.message}
+                {text === "reading"
+                  ? " Transcrevendo o exame em texto… você já pode conferir e salvar."
+                  : text === "error"
+                    ? " Não deu para transcrever o exame em texto agora; toque em Preencher com a IA para tentar de novo."
+                    : values.markdown
+                      ? " O exame em texto está pronto."
+                      : ""}
               </p>
             ) : ai.state === "error" ? (
               <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -285,7 +335,7 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
         />
       </label>
 
-      {values.summary || values.markdown ? (
+      {values.summary || values.markdown || text === "reading" ? (
         <section aria-label="Lido pela IA" className="flex flex-col gap-2 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/40">
           <div className="flex items-center gap-2">
             <h2 className="flex-1 text-sm font-semibold">✨ Lido pela IA</h2>
@@ -298,7 +348,11 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
             </button>
           </div>
           {values.summary ? <p className="whitespace-pre-line break-words text-sm">{values.summary}</p> : null}
-          {values.markdown ? (
+          {text === "reading" ? (
+            <p className="text-xs text-teal-800 dark:text-teal-300">
+              <span aria-hidden>⏳</span> Transcrevendo o exame em texto…
+            </p>
+          ) : values.markdown ? (
             <details className="rounded-xl bg-white p-3 dark:bg-zinc-900">
               <summary className="cursor-pointer text-sm font-semibold text-teal-800 dark:text-teal-200">Ver o exame em texto</summary>
               <div className="mt-3">
@@ -317,7 +371,7 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
       ) : null}
       <div>
         <button type="submit" disabled={busy} className="w-full rounded-2xl bg-teal-700 px-4 py-3.5 text-lg font-semibold text-white hover:bg-teal-800 disabled:opacity-60">
-          {!progress ? "Salvar" : progress.sent < progress.total ? `Enviando ${progress.sent + 1} de ${progress.total}…` : "Salvando…"}
+          {waitingText ? "Terminando de transcrever o exame…" : !progress ? "Salvar" : progress.sent < progress.total ? `Enviando ${progress.sent + 1} de ${progress.total}…` : "Salvando…"}
         </button>
         <p className="mt-2 text-center text-[11px] text-zinc-500">Os arquivos ficam guardados só para você. Fotos grandes são reduzidas, sem perder a leitura.</p>
       </div>

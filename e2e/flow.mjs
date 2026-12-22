@@ -1056,12 +1056,15 @@ try {
     highlights: ["Glicose: 112 mg/dL (referência: 70 a 99) — acima"],
     markdown: "## Hemograma\n\n| Exame | Resultado | Unidade | Referência |\n|---|---|---|---|\n| Hemoglobina | 14,2 | g/dL | 12 a 16 |\n| Glicose | **112** | mg/dL | 70 a 99 |\n\nMaterial: sangue.",
   };
+  state.examAiTextDelay = 2500;
   await page.setInputFiles("#exam-files", [
     { name: "Hemo_123.pdf", mimeType: "application/pdf", buffer: examPdfBytes },
     { name: "receita.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("x") },
   ]);
   await page.locator("#tela [role=alert] >> text=\"receita.docx\" ficou de fora").waitFor();
   await page.locator("#tela [role=status] >> text=A IA preencheu os campos").waitFor();
+  // Os campos chegam antes; a transcrição (atrasada no mock) chega depois.
+  await page.locator("#tela [aria-label='Lido pela IA'] >> text=Transcrevendo o exame em texto").waitFor();
   {
     const got = [await page.inputValue("#exam-title"), await page.inputValue("#exam-date"), await page.inputValue("#exam-place")].join(" | ");
     const want = ["Hemograma completo", state.examAiReply.exam_date, "Laboratório Central"].join(" | ");
@@ -1070,6 +1073,9 @@ try {
     const sent = state.examAi?.[0] ?? [];
     if (state.examAi.length !== 1 || sent.length !== 1 || sent[0].mime !== "application/pdf") throw new Error("leitura automática mandou errado: " + JSON.stringify(state.examAi));
   }
+  await page.locator("#tela [role=status] >> text=O exame em texto está pronto").waitFor();
+  if (state.examAiText?.length !== 1) throw new Error("transcrição deveria ter sido pedida 1 vez");
+  state.examAiTextDelay = 0;
   // Foto da câmera não lê sozinha (pode ter mais páginas): a pessoa toca em "Preencher com a IA".
   await page.setInputFiles("#exam-camera", pagePhoto);
   if ((await page.locator("#tela [aria-label='Arquivos escolhidos'] > li").count()) !== 2) throw new Error("deveria ter 2 arquivos escolhidos");

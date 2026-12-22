@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { type AiConfig, AiError } from "./ai.ts";
-import { parseExamReadRequest, readExam, readExamWithGroq, validateExamReading, validExamDate } from "./exam-read.ts";
+import { EXAM_READ_PROMPT, examReadPrompt, parseExamReadPart, parseExamReadRequest, readExam, readExamWithGroq, validateExamReading, validExamDate } from "./exam-read.ts";
 
 const cfg: AiConfig = {
   geminiApiKey: "g",
@@ -116,4 +116,33 @@ test("reserva no Groq: só fotos (PDF fica só com o Gemini); ilegível não pas
     groq: async () => ({ reading: { kind: "lab", title: "Urina", exam_date: null, place: null, summary: "ok", highlights: [], markdown: null }, provider: "groq" }),
   });
   assert.equal(fallback.provider, "groq");
+});
+
+test("partes: ficha sem transcrição (curta), texto só a transcrição; sem parte = tudo", async () => {
+  assert.equal(parseExamReadPart({ parte: "ficha" }), "ficha");
+  assert.equal(parseExamReadPart({ parte: "texto" }), "texto");
+  assert.equal(parseExamReadPart({ parte: "outra" }), "tudo");
+  assert.equal(parseExamReadPart(null), "tudo");
+  assert.ok(!examReadPrompt("ficha").includes("- markdown:") && examReadPrompt("ficha").includes("- title:"));
+  assert.ok(examReadPrompt("texto").includes("- markdown:") && !examReadPrompt("texto").includes("- title:"));
+  assert.ok(examReadPrompt("texto").includes("NÃO inclua dados de identificação"));
+  assert.ok(EXAM_READ_PROMPT.includes("- markdown:") && EXAM_READ_PROMPT.includes("- title:"));
+
+  const sent: Array<Record<string, unknown>> = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    sent.push(body);
+    const isText = !body.generationConfig.responseJsonSchema.properties.title;
+    const out = JSON.stringify(isText ? { readable: true, markdown: "## Glicose\n\n| Exame | Resultado |\n|---|---|\n| Glicose | 90 |" } : { readable: true, kind: "lab", title: "Glicose", exam_date: null, place: null, summary: "Normal.", highlights: [] });
+    return new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: out }] } }] }), { status: 200 });
+  }) as typeof fetch;
+  const ficha = await readExam([{ mime: "application/pdf", data: b64 }], cfg, silent, {}, "ficha");
+  assert.equal(ficha.reading?.title, "Glicose");
+  assert.equal(ficha.reading?.markdown, null);
+  const gc = sent[0].generationConfig as { maxOutputTokens: number; responseJsonSchema: { properties: Record<string, unknown>; required: string[] } };
+  assert.equal(gc.maxOutputTokens, 4096);
+  assert.ok(!("markdown" in gc.responseJsonSchema.properties) && !gc.responseJsonSchema.required.includes("markdown"));
+  const texto = await readExam([{ mime: "application/pdf", data: b64 }], cfg, silent, {}, "texto");
+  assert.ok(texto.reading?.markdown?.startsWith("## Glicose"));
+  assert.deepEqual(Object.keys((sent[1].generationConfig as { responseJsonSchema: { properties: object } }).responseJsonSchema.properties), ["readable", "markdown"]);
 });

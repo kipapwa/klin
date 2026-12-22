@@ -325,8 +325,18 @@ export function startSupabase(port) {
     if (p === "/functions/v1/ler-exame" && req.method === "POST") {
       // "Preencher com a IA" no cadastro do exame: resposta de state.examAiReply.
       const b = JSON.parse(raw);
-      (state.examAi ??= []).push((b.files ?? []).map((f) => ({ mime: f.mime, size: f.data?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(f.data ?? "") })));
-      return send(res, 200, { reading: state.examAiReply ?? null, provider: "gemini" });
+      // Duas partes: "ficha" (registrada em state.examAi) e "texto" (state.examAiText, só o Markdown).
+      const sentFiles = (b.files ?? []).map((f) => ({ mime: f.mime, size: f.data?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(f.data ?? "") }));
+      const r = state.examAiReply ?? null;
+      if (b.parte === "texto") {
+        (state.examAiText ??= []).push(sentFiles);
+        const reply = () => send(res, 200, { reading: r && { ...r, title: "Exame", summary: null, highlights: [], kind: "other", exam_date: null, place: null }, provider: "gemini" });
+        // state.examAiTextDelay: a transcrição demora (como no Gemini de verdade).
+        if (state.examAiTextDelay) return void setTimeout(reply, state.examAiTextDelay);
+        return reply();
+      }
+      (state.examAi ??= []).push(sentFiles);
+      return send(res, 200, { reading: r && (b.parte === "ficha" ? { ...r, markdown: null } : r), provider: "gemini" });
     }
     if (p === "/functions/v1/testar-notificacao") {
       return state.subs.length
