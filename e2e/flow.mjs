@@ -140,13 +140,15 @@ const step = (s) => console.log("OK  " + s);
 const BASE = "http://localhost:3210"; // WebAuthn não aceita IP como domínio
 
 try {
-  await page.goto(BASE + "/");
+  await page.goto(BASE + "/", { waitUntil: "commit" });
   // Abertura animada: logo + nome ao abrir; some sozinha e não volta ao recarregar.
-  await page.locator("#abertura").waitFor({ state: "visible", timeout: 1000 });
-  // Quadros congelados (a captura demora): início = igual à tela do Android; meio = logo e nome.
+  await page.locator("#abertura").waitFor({ state: "attached", timeout: 5000 });
+  // Quadros congelados (a captura demora; com a máquina lenta a animação acabaria antes): início = igual à tela do Android; meio = logo e nome.
   const introAt = (ms) =>
     page.evaluate((t) => document.getAnimations().filter((x) => x.effect?.target?.closest?.("#abertura")).forEach((x) => { x.pause(); x.currentTime = t; }), ms);
+  await page.waitForFunction(() => document.getAnimations().some((x) => x.effect?.target?.closest?.("#abertura")), null, { timeout: 5000 });
   await introAt(0);
+  await page.locator("#abertura").waitFor({ state: "visible", timeout: 1000 });
   await page.screenshot({ path: `${shots}/0-abertura-inicio.png` });
   await introAt(1000);
   await page.screenshot({ path: `${shots}/0-abertura.png` });
@@ -862,6 +864,14 @@ try {
     if (off > 4) throw new Error(`botão do menu fora do meio (${off.toFixed(1)} px)`);
   }
   step("menu: botão de adicionar/gravar no meio; na Pressão leva à nova medição");
+
+  // Publicação nova: o sw.js avisa e o app mostra "Atualizar" (a pessoa já está usando).
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "klin:nova-versao" } })));
+  await page.locator("[role=status] >> text=Versão nova do Klin pronta").waitFor();
+  await Promise.all([page.waitForEvent("load"), page.click("button:has-text('Atualizar')")]);
+  await page.locator("#tela nav[aria-label='Saúde']").waitFor();
+  if (await page.locator("text=Versão nova do Klin pronta").count()) throw new Error("aviso de versão nova deveria sumir depois de atualizar");
+  step("versão nova publicada: aviso com Atualizar recarrega o app");
   await page.fill("#bp-sys", "12");
   await page.fill("#bp-dia", "8");
   await page.click("#tela button:has-text('Salvar medição')");

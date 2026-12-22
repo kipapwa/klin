@@ -35,7 +35,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // montadas no aparelho). Pedidos ao Supabase (outra origem) nunca passam
 // por aqui. Trocar CACHE_VERSION apaga os caches antigos.
 // ---------------------------------------------------------------------
-const CACHE_VERSION = "klin-v9";
+const CACHE_VERSION = "klin-v10";
 const APP_PAGES = ["", "gravar/", "medicamentos/", "medicamentos/detalhe/", "medicamentos/editar/", "pressao/", "exames/", "exames/detalhe/", "exames/editar/", "agenda/", "agenda/detalhe/", "agenda/editar/", "registro/", "ajustes/", "ajustes/ia/", "entrar/"];
 
 self.addEventListener("install", (event) => {
@@ -83,6 +83,33 @@ function pageKey(request) {
   return url.href;
 }
 
+/** Versão da página (o GitHub Pages manda ETag/Last-Modified; muda a cada publicação). */
+function versionOf(res) {
+  return res.headers.get("etag") || res.headers.get("last-modified") || "";
+}
+
+/**
+ * Publicação nova detectada: baixa de novo as páginas do app, joga fora os
+ * dados de navegação guardados (são da versão antiga) e avisa as telas
+ * abertas, que mostram "Atualizar" (ou recarregam sozinhas logo na abertura).
+ */
+let refreshing = null;
+function newVersionFound() {
+  refreshing ??= (async () => {
+    const cache = await caches.open(CACHE_VERSION);
+    for (const req of await cache.keys()) {
+      const path = new URL(req.url).pathname;
+      if (!path.includes("/_next/static/") && !path.includes("/icons/")) await cache.delete(req);
+    }
+    await cache.addAll(APP_PAGES.map(inScope)).catch(() => {});
+    const windows = await self.clients.matchAll({ type: "window" });
+    for (const client of windows) client.postMessage({ type: "klin:nova-versao" });
+  })().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
 async function staleWhileRevalidate(event) {
   const { request } = event;
   const key = pageKey(request);
@@ -90,7 +117,11 @@ async function staleWhileRevalidate(event) {
   const cached = await cache.match(key);
   const network = fetch(request)
     .then(async (res) => {
-      if (res.ok && res.type === "basic") await cache.put(key, res.clone());
+      if (res.ok && res.type === "basic") {
+        const changed = cached && request.mode === "navigate" && versionOf(cached) && versionOf(res) && versionOf(cached) !== versionOf(res);
+        await cache.put(key, res.clone());
+        if (changed) await newVersionFound();
+      }
       return res;
     })
     .catch(() => null);
