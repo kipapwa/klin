@@ -327,7 +327,12 @@ test("exames: só do dono, arquivos na pasta do dono e bucket privado", async ()
   assert.equal((await as(B, `update public.exams set title = 'x' where id = '${rows[0].id}' returning id`)).rows.length, 0, "B não altera");
   assert.equal((await as(B, `delete from public.exams where id = '${rows[0].id}' returning id`)).rows.length, 0, "B não apaga");
   await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '${file(B)}')`), "arquivo na pasta de outro");
-  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '[]')`), "sem arquivo");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '[]')`), "sem arquivo nem texto");
+  await assert.rejects(as(A, `insert into public.exams (title, exam_date, files, content_md) values ('x', '2026-12-10', '[]', '  ')`), "texto em branco");
+  // Só o texto colado, sem arquivo: vale.
+  assert.equal((await as(A, `insert into public.exams (title, exam_date, files, content_md) values ('Glicose', '2026-12-10', '[]', 'Glicose 90 mg/dL') returning id`)).rows.length, 1);
+  await assert.rejects(as(A, `update public.exams set content_md = null where title = 'Glicose'`), "tirar o texto de exame sem arquivo");
+  assert.equal((await as(B, "select * from public.exams")).rows.length, 0, "B não vê o exame só com texto");
   await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '${file(A, { mime: "text/html" })}')`), "tipo de arquivo");
   await assert.rejects(as(A, `insert into public.exams (title, exam_date, files) values ('x', '2026-12-10', '${file(A, { size: 30000000 })}')`), "grande demais");
   await assert.rejects(as(A, `insert into public.exams (kind, title, exam_date, files) values ('festa', 'x', '2026-12-10', '${file(A)}')`), "tipo inválido");

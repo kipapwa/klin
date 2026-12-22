@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Markdown } from "@/components/ui/markdown";
+import { Sheet } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
 import { useScreen } from "@/hooks/use-screen";
 import { dayOf, type Appointment } from "@/lib/appointment";
@@ -25,7 +26,7 @@ import {
   type ExamFile,
   type ExamFormValues,
 } from "@/lib/exam";
-import { readExamWithAi } from "@/lib/exam-ai";
+import { MAX_PASTED_TEXT, readExamWithAi } from "@/lib/exam-ai";
 import { getExam, listItem, saveExam } from "@/lib/exams";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { UserFacingError } from "@/lib/records";
@@ -35,7 +36,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const input =
   "w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-zinc-700 dark:bg-zinc-900";
 const pick =
-  "flex flex-1 items-center justify-center gap-2 rounded-xl border border-teal-600 bg-white px-3 py-3 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-60 dark:bg-zinc-950 dark:text-teal-200 dark:hover:bg-teal-950";
+  "flex flex-1 flex-col items-center justify-center gap-1 rounded-xl border border-teal-600 bg-white px-2 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-60 dark:bg-zinc-950 dark:text-teal-200 dark:hover:bg-teal-950";
 
 const today = () => dayOf(Date.now());
 
@@ -96,7 +97,12 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
   const runId = useRef(0);
   const [waitingText, setWaitingText] = useState(false);
   const busy = progress !== null || ai.state === "reading" || waitingText;
-  const changed = JSON.stringify(values) !== JSON.stringify(initial) || add.length > 0 || keep.length !== (exam?.files.length ?? 0);
+  // Resultado colado como texto (do app do laboratório, e-mail, WhatsApp): vai à IA como os arquivos.
+  const [pasted, setPasted] = useState("");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteDraft, setPasteDraft] = useState("");
+  const changed =
+    JSON.stringify(values) !== JSON.stringify(initial) || add.length > 0 || keep.length !== (exam?.files.length ?? 0) || pasted !== "";
   useLeaveGuard(changed && !busy ? "O exame ainda não foi salvo." : null);
   const set = <K extends keyof ExamFormValues>(key: K, value: ExamFormValues[K]) => setValues((v) => ({ ...v, [key]: value }));
 
@@ -117,13 +123,34 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
     if (ok.length && e.target === chooser.current) void fillWithAi(nextAdd);
   }
 
-  async function fillWithAi(files: File[] = add) {
+  function openPaste() {
+    setPasteDraft(pasted);
+    setPasteOpen(true);
+  }
+
+  function confirmPaste() {
+    const t = pasteDraft.trim().slice(0, MAX_PASTED_TEXT);
+    setPasteOpen(false);
+    if (!t) return;
+    setPasted(t);
+    // Sem texto ainda, o colado já vale como o "exame em texto" (dá para salvar mesmo se a IA falhar).
+    setValues((v) => (v.markdown?.trim() && v.markdown !== pasted ? v : { ...v, markdown: t }));
+    setErrors((er) => ({ ...er, files: undefined }));
+    void fillWithAi(add, t);
+  }
+
+  function removePasted() {
+    setValues((v) => (v.markdown === pasted ? { ...v, markdown: "" } : v));
+    setPasted("");
+  }
+
+  async function fillWithAi(files: File[] = add, text: string = pasted) {
     const id = ++runId.current;
     setAi({ state: "reading" });
     setText("idle");
     textRun.current = null;
     try {
-      const run = await readExamWithAi({ keep, add: files });
+      const run = await readExamWithAi({ keep, add: files, text });
       if (id !== runId.current) return;
       // Texto: só entra depois da ficha (se a ficha falhar, ele é ignorado).
       const texto = run.texto.then(async (md) => {
@@ -203,7 +230,7 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-semibold">Resultado (PDF ou fotos das páginas)</span>
+        <span className="text-sm font-semibold">Resultado (PDF, fotos das páginas ou texto)</span>
         <div className="flex gap-2">
           <button type="button" className={pick} disabled={busy} onClick={() => camera.current?.click()}>
             <span aria-hidden>📷</span> Tirar foto
@@ -211,10 +238,13 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
           <button type="button" className={pick} disabled={busy} onClick={() => chooser.current?.click()}>
             <span aria-hidden>📎</span> Escolher arquivo
           </button>
+          <button type="button" className={pick} disabled={busy} onClick={openPaste}>
+            <span aria-hidden>📋</span> Colar texto
+          </button>
         </div>
         <input ref={camera} id="exam-camera" type="file" accept="image/*" capture="environment" className="hidden" onChange={onFiles} />
         <input ref={chooser} id="exam-files" type="file" accept={EXAM_ACCEPT} multiple className="hidden" onChange={onFiles} />
-        {keep.length + add.length ? (
+        {keep.length + add.length || pasted ? (
           <ul className="flex flex-col gap-2" aria-label="Arquivos escolhidos">
             {keep.map((f) => (
               <Row
@@ -236,12 +266,15 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
                 onRemove={() => setAdd((l) => l.filter((_, j) => j !== i))}
               />
             ))}
+            {pasted ? (
+              <Row icon="📋" name="Texto colado" detail={`${pasted.length.toLocaleString("pt-BR")} letras`} label="Tirar o texto colado" onRemove={removePasted} />
+            ) : null}
           </ul>
         ) : (
-          <p className="text-xs text-zinc-500">Resultado em papel com várias páginas: tire uma foto de cada página.</p>
+          <p className="text-xs text-zinc-500">Resultado em papel com várias páginas: tire uma foto de cada página. Recebeu o resultado em texto (app do laboratório, e-mail, WhatsApp)? Use Colar texto.</p>
         )}
         {errors.files ? <span role="alert" className="text-xs text-red-700 dark:text-red-400">{errors.files}</span> : null}
-        {keep.length + add.length ? (
+        {keep.length + add.length || pasted ? (
           <div className="flex flex-col gap-1.5">
             <button
               type="button"
@@ -375,6 +408,31 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
         </button>
         <p className="mt-2 text-center text-[11px] text-zinc-500">Os arquivos ficam guardados só para você. Fotos grandes são reduzidas, sem perder a leitura.</p>
       </div>
+      <Sheet open={pasteOpen} onClose={() => setPasteOpen(false)} title="Colar o resultado">
+        <div className="flex flex-col gap-3">
+          <label htmlFor="exam-paste" className="text-sm text-zinc-600 dark:text-zinc-300">
+            Cole aqui o texto do resultado (toque e segure no campo → Colar). A IA lê e preenche os campos.
+          </label>
+          <textarea
+            id="exam-paste"
+            rows={10}
+            className={`${input} resize-y`}
+            maxLength={MAX_PASTED_TEXT}
+            placeholder={"Ex.: Glicose: 112 mg/dL (ref. 70 a 99)\nColesterol total: 180 mg/dL"}
+            value={pasteDraft}
+            onChange={(e) => setPasteDraft(e.target.value)}
+          />
+          <button
+            type="button"
+            disabled={!pasteDraft.trim()}
+            onClick={confirmPaste}
+            className="w-full rounded-2xl bg-teal-700 px-4 py-3.5 text-base font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+          >
+            ✨ Ler com a IA
+          </button>
+          <p className="text-[11px] text-zinc-500">O texto vai para a IA (Gemini; Groq de reserva) só para ler e não fica guardado lá.</p>
+        </div>
+      </Sheet>
     </form>
   );
 }

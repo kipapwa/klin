@@ -328,6 +328,7 @@ export function startSupabase(port) {
       // Duas partes: "ficha" (registrada em state.examAi) e "texto" (state.examAiText, só o Markdown).
       const sentFiles = (b.files ?? []).map((f) => ({ mime: f.mime, size: f.data?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(f.data ?? "") }));
       const r = state.examAiReply ?? null;
+      if (b.texto) (state.examAiPasted ??= []).push({ parte: b.parte, texto: b.texto, files: (b.files ?? []).length });
       if (b.parte === "texto") {
         (state.examAiText ??= []).push(sentFiles);
         const reply = () => send(res, 200, { reading: r && { ...r, title: "Exame", summary: null, highlights: [], kind: "other", exam_date: null, place: null }, provider: "gemini" });
@@ -410,7 +411,7 @@ export function startSupabase(port) {
       }
       if (req.method === "POST") {
         const b = JSON.parse(raw);
-        if (!b.files?.length || b.files.some((f) => !f.path.startsWith(`${state.profile.id}/`))) return send(res, 400, { code: "23514", message: "check" });
+        if ((!b.files?.length && !b.content_md?.trim()) || (b.files ?? []).some((f) => !f.path.startsWith(`${state.profile.id}/`))) return send(res, 400, { code: "23514", message: "check" });
         const row = { kind: "lab", place: null, notes: null, created_at: new Date().toISOString(), ...b };
         state.exams.push(row);
         state.calls.push("POST exams");

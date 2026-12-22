@@ -106,7 +106,7 @@ export interface ExamInput {
 
 export type ExamErrors = Partial<Record<"title" | "date" | "files", string>>;
 
-/** Campos → exame. `fileCount` = arquivos que vão ficar (mantidos + novos). */
+/** Campos → exame. `fileCount` = arquivos que vão ficar (mantidos + novos). Sem arquivo, vale se tiver o texto (colado ou lido pela IA). */
 export function validateExam(v: ExamFormValues, fileCount: number, today: string): { value: ExamInput } | { errors: ExamErrors } {
   const errors: ExamErrors = {};
   const title = v.title.trim().slice(0, EXAM_LIMITS.title);
@@ -116,7 +116,7 @@ export function validateExam(v: ExamFormValues, fileCount: number, today: string
   } else if (v.date > today) {
     errors.date = "A data do exame não pode ser no futuro. Exame marcado vai na Agenda.";
   }
-  if (fileCount < 1) errors.files = "Anexe o PDF ou tire uma foto do resultado.";
+  if (fileCount < 1 && !v.markdown?.trim()) errors.files = "Anexe o PDF, tire uma foto ou cole o texto do resultado.";
   else if (fileCount > EXAM_LIMITS.files) errors.files = `No máximo ${EXAM_LIMITS.files} arquivos por exame.`;
   if (Object.keys(errors).length) return { errors };
   return {

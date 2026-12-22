@@ -45,7 +45,7 @@ function Item({ e }: { e: Exam }) {
           {e.place ? <span className="block truncate text-sm text-zinc-600 dark:text-zinc-400">{e.place}</span> : null}
         </span>
         <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-          {files === 1 ? "1 arquivo" : `${files} arquivos`}
+          {files === 0 ? "Texto" : files === 1 ? "1 arquivo" : `${files} arquivos`}
         </span>
       </Link>
     </li>

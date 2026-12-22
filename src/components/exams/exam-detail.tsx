@@ -168,7 +168,7 @@ export function ExamDetail() {
 
   async function remove() {
     const n = e.files.length;
-    if (!(await confirm({ title: "Apagar este exame?", message: `O${n > 1 ? `s ${n} arquivos` : " arquivo"} também ${n > 1 ? "serão apagados" : "será apagado"}. Não dá para desfazer.`, confirmLabel: "Apagar", tone: "danger", icon: "🗑️" }))) return;
+    if (!(await confirm({ title: "Apagar este exame?", message: `${n ? `O${n > 1 ? `s ${n} arquivos` : " arquivo"} também ${n > 1 ? "serão apagados" : "será apagado"}. ` : ""}Não dá para desfazer.`, confirmLabel: "Apagar", tone: "danger", icon: "🗑️" }))) return;
     setError(null);
     try {
       await deleteExam(e);
@@ -237,14 +237,16 @@ export function ExamDetail() {
         </p>
       )}
 
-      <section className="flex flex-col gap-2">
-        <h2 className="font-semibold">{e.files.length === 1 ? "Arquivo" : `Arquivos (${e.files.length})`}</h2>
-        <ul className="flex flex-col gap-2" aria-label="Arquivos do exame">
-          {e.files.map((f) => (
-            <FileCard key={f.path} file={f} onError={setError} />
-          ))}
-        </ul>
-      </section>
+      {e.files.length ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="font-semibold">{e.files.length === 1 ? "Arquivo" : `Arquivos (${e.files.length})`}</h2>
+          <ul className="flex flex-col gap-2" aria-label="Arquivos do exame">
+            {e.files.map((f) => (
+              <FileCard key={f.path} file={f} onError={setError} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {error ? (
         <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">

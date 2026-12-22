@@ -15,6 +15,10 @@ test("formulário: nome, data (não futura) e ao menos um arquivo", () => {
   assert.match(bad.errors.files!, /Anexe/);
   const noDate = validateExam({ ...form, date: "" }, 1, "2026-12-20");
   assert.ok("errors" in noDate && noDate.errors.date === "Escolha a data do exame.");
+  // Sem arquivo, só com o texto colado: vale; texto em branco não.
+  assert.ok("value" in validateExam({ ...form, markdown: "Glicose 90 mg/dL" }, 0, "2026-12-20"));
+  const blank = validateExam({ ...form, markdown: "  " }, 0, "2026-12-20");
+  assert.ok("errors" in blank && blank.errors.files?.includes("cole o texto"));
   const many = validateExam(form, 21, "2026-12-20");
   assert.ok("errors" in many && /No máximo 20/.test(many.errors.files!));
 });

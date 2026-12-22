@@ -1,6 +1,6 @@
 /**
  * "Preencher com a IA" no cadastro do exame: junta os arquivos (os novos, do
- * aparelho, e os já guardados, baixados do Storage), reduz as fotos e manda à
+ * aparelho, e os já guardados, baixados do Storage) e o texto colado, reduz as fotos e manda à
  * função ler-exame em DOIS pedidos ao mesmo tempo: a "ficha" (tipo, nome,
  * data, local, resumo; resposta curta, volta em segundos) e o "texto" (o exame
  * transcrito em Markdown, a parte demorada). Gasta 2 da cota diária. Nada é
@@ -40,13 +40,18 @@ export interface ExamAiRun {
   texto: Promise<string | null>;
 }
 
-export async function readExamWithAi({ keep, add }: { keep: ExamFile[]; add: File[] }): Promise<ExamAiRun> {
+/** Texto colado: até 60 mil letras (o mesmo limite da função). */
+export const MAX_PASTED_TEXT = 60000;
+
+export async function readExamWithAi({ keep, add, text = "" }: { keep: ExamFile[]; add: File[]; text?: string }): Promise<ExamAiRun> {
+  const pasted = text.trim();
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new UserFacingError(offlineMsg);
   const sources: Array<() => Promise<{ blob: Blob; mime: string }>> = [
     ...keep.map((f) => async () => ({ blob: await downloadExamFile(f.path), mime: f.mime })),
     ...add.map((f) => async () => ({ blob: f as Blob, mime: examMime(f) ?? "" })),
   ];
-  if (!sources.length) throw new UserFacingError("Anexe o PDF ou tire uma foto do resultado primeiro.");
+  if (!sources.length && !pasted) throw new UserFacingError("Anexe o PDF, tire uma foto ou cole o texto do resultado primeiro.");
+  if (pasted.length > MAX_PASTED_TEXT) throw new UserFacingError("O texto colado é grande demais para a IA (até 60 mil letras).");
   if (sources.length > MAX_FILES) throw new UserFacingError(`A IA lê até ${MAX_FILES} arquivos por vez. Tire alguns e tente de novo.`);
 
   const files: Array<{ mime: string; data: string }> = [];
@@ -57,26 +62,31 @@ export async function readExamWithAi({ keep, add }: { keep: ExamFile[]; add: Fil
     if (part) files.push(part);
     else skipped++;
   }
-  if (!files.length) throw new UserFacingError("Não consegui abrir as fotos neste aparelho. Tente tirar a foto pelo app.");
+  if (!files.length && !pasted) throw new UserFacingError("Não consegui abrir as fotos neste aparelho. Tente tirar a foto pelo app.");
   if (files.reduce((n, f) => n + f.data.length, 0) > MAX_BASE64) {
     throw new UserFacingError("Os arquivos são grandes demais para a IA (até ~10 MB). Tente com menos páginas.");
   }
 
-  const ficha = callReader(files, "ficha").then((reading) => {
+  const texto_ = pasted || undefined;
+  const ficha = callReader(files, texto_, "ficha").then((reading) => {
     if (!reading) {
-      throw new UserFacingError("A IA não conseguiu ler esse documento. Confira se é o resultado do exame, com as páginas inteiras e nítidas.");
+      throw new UserFacingError(
+        files.length
+          ? "A IA não conseguiu ler esse documento. Confira se é o resultado do exame, com as páginas inteiras e nítidas."
+          : "A IA não conseguiu ler esse texto. Confira se é o resultado do exame.",
+      );
     }
     return reading;
   });
-  const texto = callReader(files, "texto").then((reading) => reading?.markdown ?? null);
+  const texto = callReader(files, texto_, "texto").then((reading) => reading?.markdown ?? null);
   // Quem só olha a ficha não deixa o erro do texto "solto" (e vice-versa).
   ficha.catch(() => {});
   texto.catch(() => {});
   return { skipped, ficha, texto };
 }
 
-async function callReader(files: Array<{ mime: string; data: string }>, parte: "ficha" | "texto"): Promise<ExamReading | null> {
-  const { data, error } = await getSupabase().functions.invoke<{ reading: ExamReading | null }>("ler-exame", { body: { files, parte } });
+async function callReader(files: Array<{ mime: string; data: string }>, texto: string | undefined, parte: "ficha" | "texto"): Promise<ExamReading | null> {
+  const { data, error } = await getSupabase().functions.invoke<{ reading: ExamReading | null }>("ler-exame", { body: { files, texto, parte } });
   if (error) {
     let message = "A IA não conseguiu ler o exame. Tente de novo ou preencha à mão.";
     if (error instanceof FunctionsHttpError) {

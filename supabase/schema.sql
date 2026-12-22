@@ -787,7 +787,7 @@ as $$
 declare
   f jsonb;
 begin
-  if jsonb_typeof(p_files) <> 'array' or jsonb_array_length(p_files) not between 1 and 20 then
+  if jsonb_typeof(p_files) <> 'array' or jsonb_array_length(p_files) not between 0 and 20 then
     return false;
   end if;
   for f in select * from jsonb_array_elements(p_files) loop
@@ -831,6 +831,9 @@ alter table public.exams add constraint exams_ai_summary_chk check (char_length(
 alter table public.exams add column if not exists content_md text;
 alter table public.exams drop constraint if exists exams_content_md_chk;
 alter table public.exams add constraint exams_content_md_chk check (char_length(content_md) <= 60000);
+-- Exame sem arquivo só com o texto (resultado colado no app): precisa de arquivo OU de texto.
+alter table public.exams drop constraint if exists exams_has_content_chk;
+alter table public.exams add constraint exams_has_content_chk check (jsonb_array_length(files) > 0 or char_length(btrim(coalesce(content_md, ''))) > 0);
 
 create index if not exists exams_user_date_idx on public.exams (user_id, exam_date desc);
 

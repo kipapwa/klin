@@ -40,9 +40,9 @@ Deno.serve(async (req) => {
   } catch {
     return reply(400, { error: "Pedido inválido." });
   }
-  const files = parseExamReadRequest(body);
+  const input = parseExamReadRequest(body);
   const part = parseExamReadPart(body);
-  if (!files) return reply(400, { error: "Arquivos grandes demais para a IA (até 10 arquivos, ~10 MB no total)." });
+  if (!input) return reply(400, { error: "Arquivos ou texto grandes demais para a IA (até 10 arquivos, ~10 MB no total, ou 60 mil letras de texto)." });
 
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token) return reply(401, { error: "Sessão expirada. Entre novamente." });
@@ -71,10 +71,10 @@ Deno.serve(async (req) => {
   const aiCfg = { ...base, geminiTimeoutMs: Math.max(base.geminiTimeoutMs ?? 0, 110000), first: aiFirstOf(aiPref?.ai_first) };
 
   try {
-    const result = await readExam(files, aiCfg, log, {}, part);
+    const result = await readExam(input, aiCfg, log, {}, part);
     // Log sem conteúdo (dado de saúde): só se leu, quantos arquivos, tamanho e qual IA.
-    const size = files.reduce((n, f) => n + f.data.length, 0);
-    log.info(`ok parte=${part} leu=${result.reading ? "sim" : "nao"} arquivos=${files.length} tamanho=${size} ia=${result.provider}`);
+    const size = input.files.reduce((n, f) => n + f.data.length, 0);
+    log.info(`ok parte=${part} leu=${result.reading ? "sim" : "nao"} arquivos=${input.files.length} tamanho=${size} texto=${input.text?.length ?? 0} ia=${result.provider}`);
     return reply(200, { reading: result.reading, provider: result.provider });
   } catch (err) {
     if (err instanceof AllProvidersFailed) {

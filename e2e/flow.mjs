@@ -1194,6 +1194,53 @@ try {
   await page.locator("#tela >> text=Nenhum exame guardado").waitFor();
   if (state.exams.length || !state.examRemoved.includes(examPdf.path)) throw new Error("exame ou arquivo não foi apagado");
   step("exames: 'Guardar o resultado' a partir da Agenda; apagar leva os arquivos junto");
+
+  // Colar o resultado como texto (sem arquivo): a IA lê e preenche; salva só com o texto.
+  await page.click("a[aria-label='Guardar exame']");
+  await page.locator("#tela h1:has-text('Guardar exame')").waitFor();
+  state.examAiReply = {
+    kind: "lab",
+    title: "Glicemia de jejum",
+    exam_date: ymdLocal(new Date(Date.now() - 86_400_000)),
+    place: "Lab Vida",
+    summary: "A glicose veio acima da referência.",
+    highlights: ["Glicose: 112 mg/dL (referência: 70 a 99) — acima"],
+    markdown: "## Glicose\n\n| Exame | Resultado | Unidade | Referência |\n|---|---|---|---|\n| Glicose | 112 | mg/dL | 70 a 99 |",
+  };
+  state.examAiPasted = [];
+  await page.click("#tela button:has-text('Colar texto')");
+  const pasteSheet = page.locator("dialog[aria-label='Colar o resultado']");
+  await pasteSheet.locator("#exam-paste").fill("Lab Vida - Glicose: 112 mg/dL (ref. 70 a 99)");
+  await pasteSheet.locator("button:has-text('Ler com a IA')").click();
+  await page.locator("#tela [role=status] >> text=O exame em texto está pronto").waitFor();
+  {
+    const got = [await page.inputValue("#exam-title"), await page.inputValue("#exam-date"), await page.inputValue("#exam-place")].join(" | ");
+    if (got !== ["Glicemia de jejum", state.examAiReply.exam_date, "Lab Vida"].join(" | ")) throw new Error("texto colado não preencheu: " + got);
+    const sent = state.examAiPasted;
+    if (sent.length !== 2 || !sent.every((x) => x.texto.includes("Glicose: 112") && x.files === 0) || sent.map((x) => x.parte).sort().join() !== "ficha,texto") {
+      throw new Error("texto colado mandado errado: " + JSON.stringify(sent));
+    }
+  }
+  await page.locator("#tela [aria-label='Arquivos escolhidos'] >> text=Texto colado").waitFor();
+  await page.screenshot({ path: `${shots}/40b-exame-texto-colado.png`, fullPage: true });
+  await page.click("#tela button:has-text('Salvar')");
+  await page.waitForURL("**/exames/detalhe/?id=*");
+  await page.locator("#tela h1:has-text('Glicemia de jejum')").waitFor();
+  {
+    const saved = state.exams?.[0];
+    if (!saved || saved.files.length !== 0 || !saved.content_md?.startsWith("## Glicose")) throw new Error("exame só com texto salvo errado: " + JSON.stringify(saved));
+  }
+  if (await page.locator("#tela [aria-label='Arquivos do exame']").count()) throw new Error("exame sem arquivo não deveria mostrar Arquivos");
+  await page.locator("#tela summary:has-text('Exame em texto')").waitFor();
+  await page.click("nav >> text=Exames");
+  await page.locator("#tela li >> text=Glicemia de jejum").waitFor();
+  await page.locator("#tela li:has-text('Glicemia de jejum') >> text=Texto").waitFor();
+  await page.click("#tela li >> text=Glicemia de jejum");
+  await page.click("#tela button:has-text('Apagar exame')");
+  await answerConfirm("Apagar");
+  await page.waitForURL("**/exames/");
+  if (state.exams.length) throw new Error("exame só com texto não foi apagado");
+  step("exames: colar o resultado como texto, a IA preenche e salva sem arquivo");
   await page.goto(`${BASE}/ajustes/`); // o bloqueio, a seguir, começa nos Ajustes
 
   // --- Bloqueio por PIN e biometria ------------------------------------------
