@@ -100,18 +100,22 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
     e.target.value = "";
     const refused = chosen.filter((f) => !examMime(f));
     const ok = chosen.filter((f) => examMime(f));
-    setAdd((list) => [...list, ...ok]);
+    const nextAdd = [...add, ...ok];
+    setAdd(nextAdd);
     setErrors((er) => ({ ...er, files: refused.length ? `Só PDF ou foto: ${refused.map((f) => `"${cleanFileName(f.name)}"`).join(", ")} ficou de fora.` : undefined }));
     // Nome do exame sugerido pelo primeiro arquivo, se ainda vazio (ex.: "hemograma.pdf" → "hemograma").
     if (!values.title.trim() && ok[0] && examMime(ok[0]) === "application/pdf") {
       set("title", cleanFileName(ok[0].name).replace(/\.[^.]*$/, "").replace(/[_-]+/g, " ").trim().slice(0, EXAM_LIMITS.title));
     }
+    // Documento escolhido: a IA já lê e preenche tudo (tipo, nome, data, local, resumo e texto).
+    // Foto da câmera não: o exame pode ter várias páginas, e a pessoa toca em "Preencher com a IA" depois da última.
+    if (ok.length && e.target === chooser.current) void fillWithAi(nextAdd);
   }
 
-  async function fillWithAi() {
+  async function fillWithAi(files: File[] = add) {
     setAi({ state: "reading" });
     try {
-      const { reading, skipped } = await readExamWithAi({ keep, add });
+      const { reading, skipped } = await readExamWithAi({ keep, add: files });
       setValues((v) => applyReading(v, reading, today()));
       setErrors((er) => ({ ...er, title: undefined, date: undefined }));
       setAi({
@@ -214,7 +218,7 @@ function Form({ exam, initial }: { exam?: Exam; initial: ExamFormValues }) {
               </p>
             ) : (
               <p className="text-[11px] text-zinc-500">
-                A IA lê o documento, preenche tipo, nome, data e local, resume o resultado e transcreve o exame em texto. Os arquivos vão para a IA
+                Ao escolher um documento, a IA já lê e preenche tipo, nome, data e local, resume o resultado e transcreve o exame em texto. Fotos: toque aqui depois da última página. Os arquivos vão para a IA
                 (Gemini; Groq se forem fotos) e não ficam guardados lá.
               </p>
             )}

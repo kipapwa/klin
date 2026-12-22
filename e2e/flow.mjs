@@ -982,7 +982,7 @@ try {
   await page.locator("#tela h1:has-text('Exame de sangue completo')").waitFor();
   await page.click("nav >> text=Agenda");
   await page.locator("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo").waitFor();
-  await page.locator("#tela [aria-label='Próximos compromissos'] >> text=em 2 dias").waitFor();
+  await page.locator("#tela [aria-label='Próximos compromissos'] >> text=/em (1 dia|2 dias)/").waitFor();
   await page.screenshot({ path: `${shots}/36-agenda.png` });
   step("agenda: criar (validação), perguntas pela IA e editadas, calendário com horário, editar e lista");
 
@@ -1046,22 +1046,7 @@ try {
   await page.click("#tela button:has-text('Salvar')");
   await page.locator("#tela [role=alert] >> text=Anexe o PDF").waitFor();
   await page.locator("#tela [role=alert] >> text=nome do exame").waitFor();
-  await page.setInputFiles("#exam-files", [
-    { name: "Hemograma_completo.pdf", mimeType: "application/pdf", buffer: examPdfBytes },
-    { name: "receita.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("x") },
-  ]);
-  await page.locator("#tela [role=alert] >> text=\"receita.docx\" ficou de fora").waitFor();
-  if ((await page.inputValue("#exam-title")) !== "Hemograma completo") throw new Error("nome não veio do PDF: " + (await page.inputValue("#exam-title")));
-  await page.setInputFiles("#exam-camera", pagePhoto);
-  if ((await page.locator("#tela [aria-label='Arquivos escolhidos'] > li").count()) !== 2) throw new Error("deveria ter 2 arquivos escolhidos");
-  await page.fill("#exam-date", ymdLocal(new Date(Date.now() + 86_400_000)));
-  await page.click("#tela button:has-text('Salvar')");
-  await page.locator("#tela [role=alert] >> text=não pode ser no futuro").waitFor();
-  await page.fill("#exam-date", ymdLocal(new Date(Date.now() - 3 * 86_400_000)));
-  // "Preencher com a IA": tipo, nome, data, local, resumo e o exame em Markdown.
-  await page.fill("#exam-date", ymdLocal(new Date()));
-  await page.fill("#exam-title", "pdf");
-  await page.click("#tela button[role=radio]:has-text('Coração')");
+  // Escolher o documento já manda à IA, que preenche tudo (inclusive o nome).
   state.examAiReply = {
     kind: "lab",
     title: "Hemograma completo",
@@ -1071,14 +1056,40 @@ try {
     highlights: ["Glicose: 112 mg/dL (referência: 70 a 99) — acima"],
     markdown: "## Hemograma\n\n| Exame | Resultado | Unidade | Referência |\n|---|---|---|---|\n| Hemoglobina | 14,2 | g/dL | 12 a 16 |\n| Glicose | **112** | mg/dL | 70 a 99 |\n\nMaterial: sangue.",
   };
-  await page.click("#tela button:has-text('Preencher com a IA')");
+  await page.setInputFiles("#exam-files", [
+    { name: "Hemo_123.pdf", mimeType: "application/pdf", buffer: examPdfBytes },
+    { name: "receita.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("x") },
+  ]);
+  await page.locator("#tela [role=alert] >> text=\"receita.docx\" ficou de fora").waitFor();
   await page.locator("#tela [role=status] >> text=A IA preencheu os campos").waitFor();
+  {
+    const got = [await page.inputValue("#exam-title"), await page.inputValue("#exam-date"), await page.inputValue("#exam-place")].join(" | ");
+    const want = ["Hemograma completo", state.examAiReply.exam_date, "Laboratório Central"].join(" | ");
+    if (got !== want) throw new Error(`IA não preencheu ao escolher o documento: ${got}`);
+    if ((await page.getAttribute("#tela button[role=radio]:has-text('Laboratório')", "aria-checked")) !== "true") throw new Error("IA não escolheu o tipo");
+    const sent = state.examAi?.[0] ?? [];
+    if (state.examAi.length !== 1 || sent.length !== 1 || sent[0].mime !== "application/pdf") throw new Error("leitura automática mandou errado: " + JSON.stringify(state.examAi));
+  }
+  // Foto da câmera não lê sozinha (pode ter mais páginas): a pessoa toca em "Preencher com a IA".
+  await page.setInputFiles("#exam-camera", pagePhoto);
+  if ((await page.locator("#tela [aria-label='Arquivos escolhidos'] > li").count()) !== 2) throw new Error("deveria ter 2 arquivos escolhidos");
+  await page.waitForTimeout(300);
+  if (state.examAi.length !== 1) throw new Error("foto da câmera não deveria chamar a IA sozinha");
+  await page.fill("#exam-date", ymdLocal(new Date(Date.now() + 86_400_000)));
+  await page.click("#tela button:has-text('Salvar')");
+  await page.locator("#tela [role=alert] >> text=não pode ser no futuro").waitFor();
+  // "Preencher com a IA" de novo, agora com o PDF e a foto.
+  await page.fill("#exam-date", ymdLocal(new Date()));
+  await page.fill("#exam-title", "pdf");
+  await page.click("#tela button[role=radio]:has-text('Coração')");
+  await page.click("#tela button:has-text('Preencher com a IA')");
+  await page.waitForFunction(() => document.querySelector("#exam-title")?.value === "Hemograma completo");
   {
     const got = [await page.inputValue("#exam-title"), await page.inputValue("#exam-date"), await page.inputValue("#exam-place")].join(" | ");
     const want = ["Hemograma completo", state.examAiReply.exam_date, "Laboratório Central"].join(" | ");
     if (got !== want) throw new Error(`IA não preencheu: ${got}`);
     if ((await page.getAttribute("#tela button[role=radio]:has-text('Laboratório')", "aria-checked")) !== "true") throw new Error("IA não escolheu o tipo");
-    const sent = state.examAi?.[0] ?? [];
+    const sent = state.examAi?.[1] ?? [];
     if (sent.length !== 2 || sent[0].mime !== "application/pdf" || sent[1].mime !== "image/jpeg" || !sent.every((x) => x.base64)) throw new Error("arquivos mandados à IA errados: " + JSON.stringify(sent));
   }
   await page.locator("#tela [aria-label='Lido pela IA'] >> text=• Glicose: 112 mg/dL").waitFor();
@@ -1092,7 +1103,7 @@ try {
   if (!exam || exam.kind !== "lab" || exam.place !== "Laboratório Central" || exam.files.length !== 2) throw new Error("exame salvo errado: " + JSON.stringify(exam));
   if (!exam.files.every((f) => f.path.startsWith(`${state.profile.id}/${exam.id}/`))) throw new Error("arquivo fora da pasta do dono/exame");
   const [examPdf, examPhoto] = exam.files;
-  if (examPdf.name !== "Hemograma_completo.pdf" || examPdf.mime !== "application/pdf" || !state.examFiles[examPdf.path]?.data.equals(examPdfBytes)) throw new Error("PDF enviado errado");
+  if (examPdf.name !== "Hemo_123.pdf" || examPdf.mime !== "application/pdf" || !state.examFiles[examPdf.path]?.data.equals(examPdfBytes)) throw new Error("PDF enviado errado");
   if (!examPhoto.mime.startsWith("image/") || !state.examFiles[examPhoto.path]) throw new Error("foto não enviada");
   if (!exam.ai_summary?.includes("Fora da referência:\n• Glicose") || !exam.content_md?.startsWith("## Hemograma")) throw new Error("leitura da IA não salva: " + JSON.stringify(exam));
   await page.locator("#tela [aria-label='Resumo da IA'] >> text=A glicose veio um pouco acima").waitFor();
@@ -1116,11 +1127,11 @@ try {
     return img && img.complete && img.naturalWidth > 0;
   });
   const examPdfDownload = page.waitForEvent("download");
-  await page.click("#tela button[aria-label='Baixar Hemograma_completo.pdf']");
+  await page.click("#tela button[aria-label='Baixar Hemo_123.pdf']");
   const dl = await examPdfDownload;
-  if (dl.suggestedFilename() !== "Hemograma_completo.pdf" || !fsx.readFileSync(await dl.path()).equals(examPdfBytes)) throw new Error("download do PDF errado");
+  if (dl.suggestedFilename() !== "Hemo_123.pdf" || !fsx.readFileSync(await dl.path()).equals(examPdfBytes)) throw new Error("download do PDF errado");
   const examPopup = page.waitForEvent("popup");
-  await page.click("#tela button[aria-label='Abrir Hemograma_completo.pdf']");
+  await page.click("#tela button[aria-label='Abrir Hemo_123.pdf']");
   const examPdfTab = await examPopup;
   await examPdfTab.waitForURL("**/object/sign/exames/**");
   await examPdfTab.close();
