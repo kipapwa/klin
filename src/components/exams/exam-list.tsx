@@ -23,8 +23,25 @@ function aiNote(shown: Exam[], filtered: boolean): string {
   return `A IA vai ler ${what}, com o texto e o resumo${n === 1 ? "" : " de cada um"}.${tip}`;
 }
 
-const chip = (on: boolean) =>
-  `shrink-0 rounded-full px-3 py-1.5 text-sm font-medium ${on ? "bg-teal-700 text-white" : "border border-zinc-300 bg-white text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"}`;
+/** Filtro por tipo: cartões do mesmo tamanho, numa fileira (todos à vista, sem rolar para o lado). */
+const kindCard = (on: boolean) =>
+  `flex min-w-0 flex-col items-center gap-0.5 rounded-2xl px-1 py-2.5 transition-transform active:scale-95 ${
+    on
+      ? "bg-teal-700 text-white shadow-md shadow-teal-900/20"
+      : "bg-white text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-700"
+  }`;
+
+function KindCard({ on, icon, label, n, onClick }: { on: boolean; icon: string; label: string; n: number; onClick: () => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} onClick={onClick} className={kindCard(on)}>
+      <span aria-hidden className="text-xl leading-none">
+        {icon}
+      </span>
+      <span className="w-full hyphens-auto break-words text-center text-xs font-semibold leading-tight">{label}</span>
+      <span className={`text-[11px] leading-none ${on ? "text-teal-100" : "text-zinc-500"}`}>{n}</span>
+    </button>
+  );
+}
 
 function Item({ e }: { e: Exam }) {
   const files = e.files.length;
@@ -66,7 +83,10 @@ export function ExamList() {
   if (!screen.data) return <p role="alert" className="text-sm text-red-700">{screen.error}</p>;
 
   const all = screen.data;
-  const shown = filterExams(all, query, kind);
+  // Só os tipos que existem, com a quantidade; o filtro aparece com 2 tipos ou mais.
+  const counts = EXAM_KIND_ORDER.map((k) => ({ k, n: all.filter((e) => e.kind === k).length })).filter((c) => c.n > 0);
+  const active = kind && counts.some((c) => c.k === kind) ? kind : null;
+  const shown = filterExams(all, query, active);
   const groups = groupByYear(shown);
 
   return (
@@ -100,16 +120,14 @@ export function ExamList() {
             onChange={(e) => setQuery(e.target.value)}
             className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-base outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 dark:border-zinc-700 dark:bg-zinc-900"
           />
-          <div role="radiogroup" aria-label="Tipo de exame" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            <button type="button" role="radio" aria-checked={kind === null} onClick={() => setKind(null)} className={chip(kind === null)}>
-              Todos
-            </button>
-            {EXAM_KIND_ORDER.map((k) => (
-              <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className={chip(kind === k)}>
-                <span aria-hidden>{EXAM_KIND_ICON[k]}</span> {EXAM_KIND_LABEL[k]}
-              </button>
-            ))}
-          </div>
+          {counts.length > 1 ? (
+            <div role="radiogroup" aria-label="Tipo de exame" className="grid gap-2" style={{ gridTemplateColumns: `repeat(${counts.length + 1}, minmax(0, 1fr))` }}>
+              <KindCard on={active === null} icon="🗂️" label="Todos" n={all.length} onClick={() => setKind(null)} />
+              {counts.map(({ k, n }) => (
+                <KindCard key={k} on={active === k} icon={EXAM_KIND_ICON[k]} label={EXAM_KIND_LABEL[k]} n={n} onClick={() => setKind(active === k ? null : k)} />
+              ))}
+            </div>
+          ) : null}
           {groups.length === 0 ? (
             <p className="text-sm text-zinc-500">Nenhum exame encontrado.</p>
           ) : (

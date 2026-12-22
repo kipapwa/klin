@@ -1192,17 +1192,33 @@ try {
   if (state.exams[0].files.length !== 1 || state.exams[0].kind !== "imaging") throw new Error("edição do exame não salvou: " + JSON.stringify(state.exams[0]));
   if (!state.examRemoved?.includes(examPhoto.path) || state.examFiles[examPhoto.path]) throw new Error("arquivo tirado não foi apagado do Storage");
 
+  // Um exame de outro tipo (laboratório), só para o filtro por tipo aparecer.
+  const glicemia = { id: crypto.randomUUID(), kind: "lab", title: "Glicemia de jejum", exam_date: ymdLocal(new Date(Date.now() - 10 * 86_400_000)), place: null, notes: null, files: [], ai_summary: null, content_md: "Glicose 90 mg/dL", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  state.exams.push(glicemia);
   await openTab("Exames");
   await page.locator(`#tela [aria-label='Exames de ${new Date(Date.now() - 3 * 86_400_000).getFullYear()}'] >> text=Hemograma completo`).waitFor();
+  await page.locator("#tela >> text=Glicemia de jejum").waitFor();
   await page.fill("#exam-search", "laboratorio central");
   await page.locator("#tela >> text=Hemograma completo").waitFor();
   await page.fill("#exam-search", "tomografia");
   await page.locator("#tela >> text=Nenhum exame encontrado").waitFor();
   await page.fill("#exam-search", "");
+  // Filtro: só os tipos que existem, com a quantidade, todos à vista (sem rolar para o lado).
+  {
+    const labels = await page.locator("#tela [aria-label='Tipo de exame'] [role=radio]").allInnerTexts();
+    if (labels.map((t) => t.replace(/\s+/g, " ").trim()).join(" | ") !== "🗂️ Todos 2 | 🧪 Laboratório 1 | 📷 Imagem 1") throw new Error("filtro de tipos errado: " + labels.join(" | "));
+  }
   await page.click("#tela [aria-label='Tipo de exame'] >> text=Laboratório");
-  await page.locator("#tela >> text=Nenhum exame encontrado").waitFor();
-  await page.click("#tela [aria-label='Tipo de exame'] >> text=Todos");
+  await page.locator("#tela >> text=Glicemia de jejum").waitFor();
+  if (await page.locator("#tela >> text=Hemograma completo").count()) throw new Error("filtro Laboratório mostrou exame de imagem");
   await page.screenshot({ path: `${shots}/40-exames.png` });
+  await page.click("#tela [aria-label='Tipo de exame'] >> text=Laboratório"); // tocar de novo tira o filtro
+  await page.locator("#tela >> text=Hemograma completo").waitFor();
+  state.exams = state.exams.filter((e) => e.id !== glicemia.id);
+  await page.reload();
+  await page.locator("#tela >> text=Hemograma completo").waitFor();
+  await page.locator("#tela >> text=Glicemia de jejum").waitFor({ state: "detached" });
+  if (await page.locator("#tela [aria-label='Tipo de exame']").count()) throw new Error("com um tipo só, o filtro não deveria aparecer");
   // Perguntar à IA sobre todos os exames (a lista inteira: sem filtro por id).
   await page.click("#tela button:has-text('Perguntar à IA sobre seus exames')");
   const askExams = page.locator("dialog[aria-label='Perguntar à IA']");
