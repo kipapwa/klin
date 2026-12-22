@@ -79,6 +79,18 @@ export async function getRecordsForReport(ids: string[]): Promise<MedicalRecord[
   return data as unknown as MedicalRecord[];
 }
 
+/** Registros completos desde `since` (resumo para a consulta), mais recentes primeiro. */
+export async function getRecordsSince(since: Date, limit = 100): Promise<MedicalRecord[]> {
+  const { data, error } = await getSupabase()
+    .from("medical_records")
+    .select(RECORD_COLUMNS)
+    .gte("recorded_at", since.toISOString())
+    .order("recorded_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new UserFacingError("Não foi possível montar o resumo.");
+  return data as unknown as MedicalRecord[];
+}
+
 /**
  * Envia o áudio ao bucket privado (pasta do usuário) e cria o registro em
  * rascunho. Idempotente pelo `clientId`: reenviar uma gravação offline que já

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { VisitSummaryButton } from "@/components/agenda/visit-summary-button";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useConfirm } from "@/components/ui/confirm";
@@ -114,6 +115,8 @@ export function AgendaDetail() {
       </section>
 
       <Questions key={a.id} a={a} onSaved={update} />
+
+      {a.kind !== "exam" ? <VisitSummaryButton appointmentId={a.id} /> : null}
 
       {error ? (
         <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">

@@ -3,7 +3,7 @@ import { listReadingsSince } from "./pressure";
 import { listLogsSince, listMedications } from "./medications";
 import { buildMedicationReport, medicationReportFilename } from "./medication-report";
 import { deviceTimeZone } from "./profile";
-import { getRecordsForReport } from "./records";
+import { getRecordsForReport, getRecordsSince, UserFacingError } from "./records";
 import { buildReport, reportFilename, type ReportDoc } from "./report";
 import { downloadBlob, renderReportPdf } from "./report-pdf";
 import { getSupabase } from "./supabase";
@@ -87,4 +87,43 @@ export async function prepareExamsReport(ids: string[] | null): Promise<Prepared
   const [{ getExamsForAi }, { buildExamsReport }] = await Promise.all([import("./exams"), import("./exam-report")]);
   const exams = await getExamsForAi(ids);
   return { doc: buildExamsReport(exams, new Date()), filename: "klin-exames.pdf" };
+}
+
+/**
+ * Resumo para levar à consulta `appointmentId`: o que aconteceu no período
+ * (desde a última consulta/retorno, ou os últimos `period` dias).
+ */
+export async function prepareVisitSummary(appointmentId: string, period: import("./visit-summary").VisitPeriod): Promise<PreparedReport> {
+  const [{ listAppointments }, { listExams }, vs] = await Promise.all([import("./appointments"), import("./exams"), import("./visit-summary")]);
+  const now = new Date();
+  const appointments = await listAppointments();
+  const appointment = appointments.find((a) => a.id === appointmentId);
+  if (!appointment) throw new UserFacingError("Compromisso não encontrado.");
+  const previous = vs.previousVisit(appointment, appointments, now.getTime());
+  const { from, since } = vs.periodStart(period, previous, now.getTime());
+  const start = new Date(from);
+  const [records, medications, logs, readings, exams, session] = await Promise.all([
+    getRecordsSince(start),
+    listMedications(),
+    listLogsSince(start),
+    listReadingsSince(start),
+    listExams(),
+    getSupabase().auth.getSession(),
+  ]);
+  return {
+    doc: vs.buildVisitSummary({
+      appointment,
+      since,
+      from,
+      records,
+      medications,
+      logs,
+      readings,
+      exams,
+      email: session.data.session?.user.email ?? null,
+      generatedAt: now,
+      timeZone: deviceTimeZone(),
+    }),
+    filename: vs.visitSummaryFilename(now),
+  };
 }

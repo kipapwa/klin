@@ -1028,12 +1028,29 @@ try {
   await page.locator("#tela >> text=Ver o registro de origem").waitFor();
   const ret = state.appointments.find((a) => a.kind === "follow_up");
   if (ret?.record_id !== withFollowUp.id) throw new Error("retorno sem vínculo com o registro");
+  // Resumo para levar à consulta: perguntas, remédios, registros, pressão e exames do período.
+  await page.click("#tela button:has-text('Resumo para levar à consulta')");
+  const visitSheet = page.locator("dialog[aria-label='Resumo para a consulta']");
+  const visitPaper = visitSheet.locator("article[aria-label='Prévia do relatório']");
+  await visitPaper.locator("text=Perguntas para o médico").waitFor();
+  for (const expected of ["Retorno:", "últimos 90 dias", "Remédios", "Registros do período", "Pressão arterial", "Exames do período", withFollowUp.title]) {
+    if (!(await visitPaper.locator(`text=${expected}`).count())) throw new Error(`resumo da consulta sem "${expected}"`);
+  }
+  await page.screenshot({ path: `${shots}/35b-resumo-consulta.png` });
+  await visitSheet.locator("[role=radio]:has-text('30 dias')").click();
+  await visitPaper.locator("text=últimos 30 dias").waitFor();
+  {
+    const visitDl = page.waitForEvent("download");
+    await visitSheet.locator("button:has-text('Baixar PDF')").click();
+    const name = (await visitDl).suggestedFilename();
+    if (!/^klin-resumo-consulta-\d{4}-\d{2}-\d{2}\.pdf$/.test(name)) throw new Error("nome do PDF do resumo: " + name);
+  }
   await page.click("#tela button:has-text('Apagar')");
   await answerConfirm("Apagar");
   await page.waitForURL("**/agenda/");
   if (state.appointments.some((a) => a.kind === "follow_up")) throw new Error("compromisso não foi apagado");
   await page.locator("#tela [aria-label='Próximos compromissos'] >> text=Exame de sangue completo").waitFor();
-  step("agenda: retorno do registro já preenchido e vinculado; apagar volta para a lista");
+  step("agenda: retorno do registro já preenchido e vinculado; resumo para a consulta (prévia e PDF); apagar volta para a lista");
 
   // --- Exames: guardar PDF + foto, ver, baixar, editar, buscar e apagar ------
   const fsx = await import("node:fs");

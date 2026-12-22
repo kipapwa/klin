@@ -127,6 +127,7 @@ export function startSupabase(port) {
         const ids = inList("id");
         const cats = inList("category");
         const sevs = inList("severity");
+        const recGte = url.searchParams.get("recorded_at")?.replace(/^gte\./, "");
         const search = url.searchParams.get("search")?.replace(/^wfts\(portuguese\)\./, "").toLowerCase();
         state.calls.push(`GET medical_records ${url.searchParams.toString()}`);
         const rows = state.records.filter(
@@ -134,7 +135,8 @@ export function startSupabase(port) {
             (!ids || ids.includes(r.id)) &&
             (!cats || cats.includes(r.category)) &&
             (!sevs || sevs.includes(r.severity)) &&
-            (!search || `${r.title} ${r.chief_complaint}`.toLowerCase().includes(search)),
+            (!search || `${r.title} ${r.chief_complaint}`.toLowerCase().includes(search)) &&
+            (!recGte || Date.parse(r.recorded_at) >= Date.parse(recGte)),
         );
         return send(res, 200, rows.sort((a, b) => b.recorded_at.localeCompare(a.recorded_at)));
       }
