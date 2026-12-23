@@ -12,8 +12,10 @@
  * mil caracteres), sozinho ou junto com os arquivos.
  *
  * Gemini lê PDF, fotos e texto. O Groq serve de reserva: só texto vai ao
- * modelo de conversa; fotos (até 5 imagens e 4 MB em base64), ao de visão;
- * com PDF, só o Gemini.
+ * modelo de conversa; fotos (até 5 imagens e 4 MB em base64), ao de visão.
+ * O Groq não lê PDF: para ele, o app manda junto a `reserva` (o texto tirado
+ * do PDF no aparelho e as páginas escaneadas como fotos), usada só se o
+ * Gemini falhar. PDF sem reserva = só o Gemini.
  * "Não deu para ler" (readable=false) é resposta válida e não passa para a
  * reserva.
  *
@@ -61,6 +63,13 @@ export interface ExamReading {
 export interface ExamReadInput {
   files: ExamReadFile[];
   text: string | null;
+  /** Reserva dos PDFs para o Groq (tirada no aparelho): texto e páginas escaneadas como fotos. */
+  backup?: ExamReadBackup | null;
+}
+
+export interface ExamReadBackup {
+  text: string | null;
+  images: ExamReadFile[];
 }
 
 export const MAX_EXAM_READ_TEXT = 60000;
@@ -99,9 +108,37 @@ export function cleanPastedText(v: unknown): string | null | false {
   return t.length <= MAX_EXAM_READ_TEXT ? t : false;
 }
 
-/** Pedido: 0 a 10 arquivos PDF/foto em base64 e/ou o texto colado (pelo menos um dos dois). */
+const isB64File = (f: unknown, mimes: readonly string[]): f is ExamReadFile => {
+  if (!f || typeof f !== "object") return false;
+  const { mime, data } = f as Record<string, unknown>;
+  return typeof mime === "string" && mimes.includes(mime) && typeof data === "string" && data.length >= 100 && B64.test(data);
+};
+
+const BACKUP_MIMES = ["image/jpeg", "image/png", "image/webp"] as const;
+
+/**
+ * `reserva` do pedido: { texto?, fotos? } (texto até 60 mil letras; fotos
+ * dentro do limite do Groq). Ausente = null; inválida = false (pedido recusado).
+ */
+export function parseExamReadBackup(v: unknown): ExamReadBackup | null | false {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as { texto?: unknown; fotos?: unknown };
+  const text = cleanPastedText(r.texto);
+  if (text === false) return false;
+  const fotos = r.fotos ?? [];
+  if (!Array.isArray(fotos) || fotos.length > GROQ_MAX_IMAGES) return false;
+  if (!fotos.every((f) => isB64File(f, BACKUP_MIMES))) return false;
+  const images = fotos.map((f: ExamReadFile) => ({ mime: f.mime, data: f.data }));
+  if (images.reduce((n, f) => n + f.data.length, 0) > GROQ_MAX_BASE64) return false;
+  return text || images.length ? { text, images } : null;
+}
+
+/** Pedido: 0 a 10 arquivos PDF/foto em base64 e/ou o texto colado (pelo menos um dos dois), mais a reserva opcional. */
 export function parseExamReadRequest(body: unknown): ExamReadInput | null {
-  const b = body as { files?: unknown; texto?: unknown } | null;
+  const b = body as { files?: unknown; texto?: unknown; reserva?: unknown } | null;
+  const backup = parseExamReadBackup(b?.reserva);
+  if (backup === false) return null;
   const text = cleanPastedText(b?.texto);
   if (text === false) return null;
   const files = b?.files ?? [];
@@ -110,19 +147,39 @@ export function parseExamReadRequest(body: unknown): ExamReadInput | null {
   let total = 0;
   const out: ExamReadFile[] = [];
   for (const f of files) {
-    if (!f || typeof f !== "object") return null;
-    const { mime, data } = f as Record<string, unknown>;
-    if (typeof mime !== "string" || !(EXAM_READ_MIMES as readonly string[]).includes(mime)) return null;
-    if (typeof data !== "string" || data.length < 100 || !B64.test(data)) return null;
-    total += data.length;
-    out.push({ mime: mime as ExamReadMime, data });
+    if (!isB64File(f, EXAM_READ_MIMES)) return null;
+    total += f.data.length;
+    out.push({ mime: f.mime, data: f.data });
   }
-  return total <= MAX_EXAM_READ_BASE64 ? { files: out, text } : null;
+  if (total > MAX_EXAM_READ_BASE64) return null;
+  // A reserva só serve para PDF: sem PDF, é ignorada.
+  return { files: out, text, backup: backup && out.some((f) => f.mime === "application/pdf") ? backup : null };
 }
 
 /** O texto colado vai marcado como dado, separado das instruções. */
 export function pastedTextPart(text: string): string {
   return `Texto do resultado colado pela pessoa:\n<documento>\n${text}\n</documento>`;
+}
+
+/** Texto tirado do PDF no aparelho (reserva do Groq), também marcado como dado. */
+export function pdfTextPart(text: string): string {
+  return `Texto tirado do PDF do resultado (as colunas das tabelas podem vir fora de ordem ou em linhas separadas; páginas escaneadas vêm como imagens):\n<documento>\n${text}\n</documento>`;
+}
+
+/**
+ * O que o Groq recebe: com PDF, troca os PDFs pela reserva (texto + fotos das
+ * páginas escaneadas); sem reserva, lança (o Groq não lê PDF).
+ */
+export function groqSource(input: ExamReadInput): { images: ExamReadFile[]; parts: string[] } {
+  const hasPdf = input.files.some((f) => f.mime === "application/pdf");
+  if (hasPdf && !input.backup) throw new AiError("groq", "não lê PDF");
+  const images = [...input.files.filter((f) => f.mime !== "application/pdf"), ...(hasPdf ? input.backup!.images : [])];
+  const parts = [
+    ...(input.text ? [pastedTextPart(input.text)] : []),
+    ...(hasPdf && input.backup!.text ? [pdfTextPart(input.backup!.text)] : []),
+  ];
+  if (!images.length && !parts.length) throw new AiError("groq", "PDF sem texto");
+  return { images, parts };
 }
 
 const PROMPT_HEAD = `Você lê o resultado de um exame médico (PDF, fotos das páginas ou texto colado entre <documento>) para preencher a ficha do exame num app pessoal de saúde.
@@ -285,9 +342,8 @@ export async function readExamWithGemini(source: ExamReadFile[] | ExamReadInput,
 }
 
 export async function readExamWithGroq(source: ExamReadFile[] | ExamReadInput, cfg: AiConfig, part: ExamReadPart = "tudo"): Promise<ExamReadResult> {
-  const { files, text } = inputOf(source);
   if (!cfg.groqApiKey) throw new AiError("groq", "sem chave");
-  if (files.some((f) => f.mime === "application/pdf")) throw new AiError("groq", "não lê PDF");
+  const { images: files, parts } = groqSource(inputOf(source));
   const total = files.reduce((n, f) => n + f.data.length, 0);
   if (files.length > GROQ_MAX_IMAGES || total > GROQ_MAX_BASE64) throw new AiError("groq", "fotos demais para a reserva");
   // Só texto: o modelo de conversa basta; com fotos, o de visão.
@@ -307,7 +363,7 @@ export async function readExamWithGroq(source: ExamReadFile[] | ExamReadInput, c
           content: [
             {
               type: "text",
-              text: `${examReadPrompt(part)}\nResponda só com o JSON: ${GROQ_FORMAT[part]}.${text ? `\n\n${pastedTextPart(text)}` : ""}`,
+              text: [`${examReadPrompt(part)}\nResponda só com o JSON: ${GROQ_FORMAT[part]}.`, ...parts].join("\n\n"),
             },
             ...files.map((f) => ({ type: "image_url", image_url: { url: `data:${f.mime};base64,${f.data}` } })),
           ],
@@ -325,7 +381,7 @@ export async function readExamWithGroq(source: ExamReadFile[] | ExamReadInput, c
 
 type ExamStep = (input: ExamReadInput, cfg: AiConfig, part: ExamReadPart) => Promise<ExamReadResult>;
 
-/** Documento do exame → ficha: Gemini primeiro (ou o escolhido), Groq de reserva só para fotos. */
+/** Documento do exame → ficha: Gemini primeiro (ou o escolhido), Groq de reserva (com PDF, pela reserva tirada no aparelho). */
 export function readExam(
   source: ExamReadFile[] | ExamReadInput,
   cfg: AiConfig,

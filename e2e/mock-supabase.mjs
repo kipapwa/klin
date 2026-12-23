@@ -331,6 +331,8 @@ export function startSupabase(port) {
       const sentFiles = (b.files ?? []).map((f) => ({ mime: f.mime, size: f.data?.length ?? 0, base64: /^[A-Za-z0-9+/]+={0,2}$/.test(f.data ?? "") }));
       const r = state.examAiReply ?? null;
       if (b.texto) (state.examAiPasted ??= []).push({ parte: b.parte, texto: b.texto, files: (b.files ?? []).length });
+      // Reserva do PDF (texto tirado no aparelho + páginas escaneadas como fotos).
+      if (b.reserva) (state.examAiBackup ??= []).push({ parte: b.parte, texto: b.reserva.texto ?? "", fotos: (b.reserva.fotos ?? []).length });
       if (b.parte === "texto") {
         (state.examAiText ??= []).push(sentFiles);
         const reply = () => send(res, 200, { reading: r && { ...r, title: "Exame", summary: null, highlights: [], kind: "other", exam_date: null, place: null }, provider: "gemini" });

@@ -1076,7 +1076,8 @@ try {
 
   // --- Exames: guardar PDF + foto, ver, baixar, editar, buscar e apagar ------
   const fsx = await import("node:fs");
-  const examPdfBytes = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n% hemoglobina 14,2 g/dL\n%%EOF\n");
+  // PDF de verdade, com texto: o aparelho tira o texto (pdf.js) para a reserva do Groq.
+  const examPdfBytes = tinyPdf(["HEMOGRAMA COMPLETO", "Hemoglobina 14,2 g/dL  Referencia 12,0 a 16,0"]);
   const pagePhoto = { name: "pagina-2.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 300, height: 400 } }) };
   await openTab("Exames");
   await page.locator("#tela >> text=Nenhum exame guardado").waitFor();
@@ -1111,6 +1112,9 @@ try {
     if ((await page.getAttribute("#tela button[role=radio]:has-text('Laboratório')", "aria-checked")) !== "true") throw new Error("IA não escolheu o tipo");
     const sent = state.examAi?.[0] ?? [];
     if (state.examAi.length !== 1 || sent.length !== 1 || sent[0].mime !== "application/pdf") throw new Error("leitura automática mandou errado: " + JSON.stringify(state.examAi));
+    // Reserva do PDF: o texto tirado no aparelho foi junto (nas duas partes).
+    const backup = state.examAiBackup ?? [];
+    if (backup.length < 1 || !backup.every((b) => b.texto.includes("Hemoglobina 14,2 g/dL") && b.fotos === 0)) throw new Error("reserva do PDF errada: " + JSON.stringify(backup));
   }
   await page.locator("#tela [role=status] >> text=O exame em texto está pronto").waitFor();
   if (state.examAiText?.length !== 1) throw new Error("transcrição deveria ter sido pedida 1 vez");
@@ -1418,3 +1422,25 @@ problems.push(...unexpected404.map((u) => `404 inesperado: ${u}`));
 console.log("problemas:", problems.length ? problems : "nenhum");
 await browser.close();
 process.exit(problems.length ? 1 : 0);
+
+/** PDF mínimo e válido, uma página com as linhas de texto (Helvetica). */
+function tinyPdf(lines) {
+  const stream = "BT /F1 12 Tf 50 750 Td 16 TL " + lines.map((l) => `(${l}) Tj T*`).join(" ") + " ET";
+  const objs = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>",
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    `<</Length ${stream.length}>>stream\n${stream}\nendstream`,
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj${o}endobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}

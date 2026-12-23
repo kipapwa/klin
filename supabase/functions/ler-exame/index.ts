@@ -1,7 +1,10 @@
 /**
  * Edge Function: ler-exame (cadastro do exame, "Preencher com a IA")
  *
- * POST { files: [{ mime: "application/pdf" | "image/jpeg" | "image/png" | "image/webp", data: <base64> }] }
+ * POST { files: [{ mime: "application/pdf" | "image/jpeg" | "image/png" | "image/webp", data: <base64> }],
+ *        texto?, parte?: "ficha" | "texto",
+ *        reserva?: { texto?, fotos?: [{ mime, data }] } }   (texto tirado do PDF no aparelho,
+ *        para o Groq, que não lê PDF; só usada se o Gemini falhar)
  *      (Authorization: Bearer <token do usuário>)
  *
  * A IA lê o resultado do exame e devolve { reading: { kind, title, exam_date,
@@ -65,8 +68,8 @@ Deno.serve(async (req) => {
 
   // Qual IA tenta primeiro (Ajustes → IA). Consulta separada: sem a coluna, segue com o Gemini.
   const { data: aiPref } = await supabase.from("profiles").select("ai_first").eq("id", userData.user.id).maybeSingle();
-  // Transcrever o documento inteiro demora mais: o Gemini ganha até 110 s (a reserva no Groq,
-  // só para fotos, tem 30 s), dentro dos ~150 s da Edge Function.
+  // Transcrever o documento inteiro demora mais: o Gemini ganha até 110 s (a reserva no Groq
+  // tem 30 s), dentro dos ~150 s da Edge Function.
   const base = aiConfigFromEnv(env);
   const aiCfg = { ...base, geminiTimeoutMs: Math.max(base.geminiTimeoutMs ?? 0, 110000), first: aiFirstOf(aiPref?.ai_first) };
 
@@ -74,7 +77,7 @@ Deno.serve(async (req) => {
     const result = await readExam(input, aiCfg, log, {}, part);
     // Log sem conteúdo (dado de saúde): só se leu, quantos arquivos, tamanho e qual IA.
     const size = input.files.reduce((n, f) => n + f.data.length, 0);
-    log.info(`ok parte=${part} leu=${result.reading ? "sim" : "nao"} arquivos=${input.files.length} tamanho=${size} texto=${input.text?.length ?? 0} ia=${result.provider}`);
+    log.info(`ok parte=${part} leu=${result.reading ? "sim" : "nao"} arquivos=${input.files.length} tamanho=${size} texto=${input.text?.length ?? 0} reserva=${input.backup ? `${input.backup.text?.length ?? 0}+${input.backup.images.length}f` : "nao"} ia=${result.provider}`);
     return reply(200, { reading: result.reading, provider: result.provider });
   } catch (err) {
     if (err instanceof AllProvidersFailed) {
